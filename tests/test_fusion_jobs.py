@@ -62,3 +62,21 @@ def test_plan_and_lock_guards(tmp_path):
     (root / "PLAN.json").write_text(json.dumps(record))
     with pytest.raises(ValueError, match="drift"):
         jobs.load_plan(root)
+
+
+@pytest.mark.parametrize("kind,settings", [("svm", {"C": 10, "gamma": 0.1}),
+                                          ("forest", {"max_depth": 8, "min_samples_leaf": 5})])
+def test_classical_worker_and_threshold_record(tmp_path, kind, settings):
+    root = tmp_path / kind
+    plan = jobs.create_plan(root, "rehearsal")
+    plan["plan"]["cases"] = [{"id": f"{kind}-00", "kind": kind, "settings": settings,
+                             "seed": 22, "epochs": 3, "patience": 10, "loss": "squared_error"}]
+    plan["plan_id"] = jobs.digest(plan["plan"])
+    (root / "PLAN.json").write_text(json.dumps(plan))
+    jobs.prepare(root)
+    jobs.run_case(root, 0)
+    marker, folder = jobs.completed_case(root, 0)
+    result = json.loads((folder / marker["result"]).read_text())
+    assert 0.5 <= result["selected_threshold"] <= 0.95
+    assert result["training"]["seed"] == 22
+    assert any(name.endswith("model.joblib") for name in marker["files"])

@@ -182,3 +182,14 @@ Preparation/aggregation have ten-minute limits. The local-only
 This production search has not been uploaded or submitted and awaits user
 approval under the aggregate workload policy. It does not include final seeds,
 ablations, noisy simulation or test evaluation.
+
+Full corrupted-validation extraction uses `cache_full_validation.job`: a
+30-element array, one frozen corruption/severity per task, all 61,999 validation
+pairs, with the unaffected modality reused from the verified clean cache.
+Each task writes a separate cache with resumable sequence shards. Suggested
+concurrency is two A100s; each task requests eight CPUs, 24 GiB and two hours.
+The dependent `verify_full_validation_cache.job` rechecks every shard, complete
+key coverage, labels and unchanged-modality records against the clean parent.
+This stage extracts detector outputs only: it performs no training, threshold
+selection or test access. Full robustness evaluation follows successful cache
+verification; existing 201-pair-per-condition results remain pilot evidence.

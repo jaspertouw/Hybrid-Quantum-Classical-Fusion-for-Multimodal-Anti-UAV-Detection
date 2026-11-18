@@ -199,12 +199,13 @@ def diagnostics(root):
 def main():
     run_start = time.perf_counter()
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=("import-validation", "clean-train", "pilot"), required=True)
+    parser.add_argument("--mode", choices=("import-validation", "clean-train", "pilot", "full-validation"), required=True)
     parser.add_argument("--phase2-manifest", type=Path, required=True)
     parser.add_argument("--dataset-root", type=Path, required=True)
     parser.add_argument("--derived-root", type=Path, required=True)
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--clean-validation-cache", type=Path)
+    parser.add_argument("--condition-index", type=int)
     parser.add_argument("--frames-per-sequence", type=int, default=3)
     parser.add_argument("--sequence-limit", type=int)
     parser.add_argument("--workers", type=int, default=8)
@@ -213,6 +214,11 @@ def main():
         parser.error("workers, frame count and sequence limit must be positive")
     if args.mode != "pilot" and args.sequence_limit is not None:
         parser.error("sequence limits are restricted to the sampled pilot")
+    if args.mode == "full-validation":
+        if args.condition_index is None or not 0 <= args.condition_index < 30:
+            parser.error("full-validation requires --condition-index 0..29")
+    elif args.condition_index is not None:
+        parser.error("condition index is restricted to full-validation")
     repository = Path(__file__).resolve().parents[2]
     if _git(repository, "status", "--porcelain"):
         raise RuntimeError("cache provenance requires a clean repository")
@@ -221,6 +227,8 @@ def main():
     grouped = select_frames(pair.development_manifest_path, split, pilot=args.mode == "pilot",
                             per_sequence=args.frames_per_sequence, sequence_limit=args.sequence_limit)
     selected_conditions = list(conditions()) if args.mode == "pilot" else [Condition()]
+    if args.mode == "full-validation":
+        selected_conditions = [[c for c in conditions() if c.severity is not None][args.condition_index]]
     descriptors = [descriptor(condition) for condition in selected_conditions]
     try:
         pytorch_version = importlib.metadata.version("torch")
@@ -239,7 +247,7 @@ def main():
                         "pytorch": pytorch_version},
     }
     parent_rows = {}
-    if args.mode == "pilot":
+    if args.mode in ("pilot", "full-validation"):
         if args.clean_validation_cache is None:
             parser.error("pilot requires --clean-validation-cache")
         metadata = json.loads((args.clean_validation_cache / "CACHE.json").read_text())
@@ -280,7 +288,7 @@ def main():
             for sensor in cache.SENSORS:
                 if args.mode == "import-validation":
                     sensors[sensor] = {frame["key"]: cache.sensor_record(imported[sensor][frame["key"]]) for frame in frames}
-                elif args.mode == "pilot" and condition.sensor != sensor:
+                elif args.mode in ("pilot", "full-validation") and condition.sensor != sensor:
                     sensors[sensor] = {frame["key"]: parent_rows[frame["key"]][sensor] for frame in frames}
                 elif condition.corruption == "dropout":
                     sensors[sensor] = {frame["key"]: cache.sensor_record(None, omitted=True,

@@ -21,8 +21,9 @@ def main():
     parser.add_argument("--work-root", type=Path, required=True)
     sub = parser.add_subparsers(dest="command", required=True)
     plan = sub.add_parser("plan")
-    plan.add_argument("--mode", choices=("grid", "benchmark", "rehearsal"), required=True)
+    plan.add_argument("--mode", choices=("grid", "benchmark", "rehearsal", "seeds"), required=True)
     plan.add_argument("--selection-record", type=Path)
+    plan.add_argument("--grid-record", type=Path)
     plan.add_argument("--loss", choices=("cross_entropy", "squared_error"), default="squared_error")
     prep = sub.add_parser("prepare")
     prep.add_argument("--cache-root", type=Path)
@@ -36,7 +37,7 @@ def main():
     args = parser.parse_args()
     signal.signal(signal.SIGTERM, terminate)
     if args.command == "plan":
-        result = create_plan(args.work_root, args.mode, args.loss, args.selection_record)
+        result = create_plan(args.work_root, args.mode, args.loss, args.selection_record, args.grid_record)
         print(f"Plan {result['plan_id']}: {len(result['plan']['cases'])} tasks, mode={args.mode}")
     elif args.command == "prepare":
         print(prepare(args.work_root, args.cache_root))

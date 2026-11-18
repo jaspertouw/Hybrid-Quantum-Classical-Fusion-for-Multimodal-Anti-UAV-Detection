@@ -55,6 +55,7 @@ resources/EDTC/yolov5/data/hyps/*
 
 # Private experiment planning (local working document)
 /experiments/OVERVIEW.md
+/docs/PRESENTATION_PROGRESS.md
 
 # Generated thesis artifacts
 # The thesis manuscript is private and remains local only.

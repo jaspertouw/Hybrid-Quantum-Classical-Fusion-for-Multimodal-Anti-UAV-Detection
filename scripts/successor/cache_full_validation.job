@@ -1,0 +1,32 @@
+#!/bin/bash
+#SBATCH --account=gisr139746
+#SBATCH --partition=gpu_a100
+#SBATCH --gpus=1
+#SBATCH --job-name=cache_full_val
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=24G
+#SBATCH --time=02:00:00
+#SBATCH --output=/projects/prjs2348/mm-uav-threat-detection/logs/%x_%A_%a.out
+
+set -euo pipefail
+readonly REPO="${THESIS_SOURCE_ROOT:?Set isolated clean committed source checkout}"
+readonly PROJECT_ROOT=/projects/prjs2348/mm-uav-threat-detection
+readonly OUTPUT_ROOT="${THESIS_CACHE_OUTPUT:?Set new full-validation cache root}"
+module purge
+module load 2024 Miniconda3/24.7.1-0 CUDA/12.6.0
+source "$(conda info --base)/etc/profile.d/conda.sh"
+conda activate "${HOME}/.conda/envs/thesis-detector"
+export PYTHONPATH="${REPO}:${REPO}/resources/EDTC:${REPO}/resources/EDTC/yolov5"
+export PYTHONWARNINGS="ignore::FutureWarning,ignore::UserWarning"
+cd "${REPO}"
+readonly INDEX="${SLURM_ARRAY_TASK_ID:?Submit indexed array 0-29}"
+readonly CONDITION=$(python -c 'import sys; from src.thesis_experiments.corruptions import conditions; print([c for c in conditions() if c.severity is not None][int(sys.argv[1])].identifier)' "${INDEX}")
+printf 'job=%s index=%s condition=%s commit=%s host=%s\n' "${SLURM_JOB_ID}" "${INDEX}" "${CONDITION}" "$(git rev-parse HEAD)" "$(hostname)"
+srun python -u scripts/successor/build_detector_cache.py \
+  --mode full-validation --condition-index "${INDEX}" \
+  --phase2-manifest "${PROJECT_ROOT}/outputs/manifests/phase2_completion_v1.json" \
+  --dataset-root "${PROJECT_ROOT}/data/Anti-UAV-RGBT" \
+  --derived-root "${PROJECT_ROOT}/data/derived/yolo_inherited_v1" \
+  --clean-validation-cache "${PROJECT_ROOT}/outputs/caches/v1/clean/val" \
+  --output-root "${OUTPUT_ROOT}/${CONDITION}" --workers 8

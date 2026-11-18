@@ -27,7 +27,7 @@ from .detector_cache import digest, immutable_json, iter_cache
 from .detector_contract import EXPECTED_PROTOCOL_SHA256
 from .features import fit_features, training_sample, transform_features
 from .io import atomic_write_json
-from .metrics import evaluation_data, evaluate
+from .metrics import evaluation_data, evaluate, select_threshold
 from .neural_fusion import NeuralFusion, train_neural
 from .provenance import _git, sha256_file
 
@@ -46,15 +46,35 @@ def memory_mib():
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (1024 ** 2 if platform.system() == "Darwin" else 1024)
 
 
-def create_plan(root, mode, loss="squared_error", selection_record=None):
+def create_plan(root, mode, loss="squared_error", selection_record=None, grid_record=None):
     root = Path(root)
-    if mode not in ("rehearsal", "benchmark", "grid") or loss not in ("cross_entropy", "squared_error"):
+    if mode not in ("rehearsal", "benchmark", "grid", "seeds") or loss not in ("cross_entropy", "squared_error"):
         raise ValueError("invalid development plan mode/loss")
     if sha256_file(ROOT / "experiments/protocol/v1.json") != EXPECTED_PROTOCOL_SHA256:
         raise ValueError("frozen protocol changed")
     protocol = json.loads((ROOT / "experiments/protocol/v1.json").read_text())
     cases = []
-    if mode == "grid":
+    if mode == "seeds":
+        if selection_record is None or grid_record is None:
+            raise ValueError("seed runs require classical/loss and neural grid records")
+        selected = json.loads(Path(selection_record).read_text())
+        grid_root = Path(grid_record)
+        marker = json.loads((grid_root / "COMPLETED.json").read_text())
+        verify_files(grid_root, marker)
+        old_plan = json.loads((grid_root / "PLAN.json").read_text())
+        if digest(old_plan["plan"]) != marker["plan_id"] or old_plan["plan"]["protocol_sha256"] != EXPECTED_PROTOCOL_SHA256:
+            raise ValueError("invalid completed grid identity")
+        grid = json.loads((grid_root / "metrics/aggregate.json").read_text())
+        if selected["shared_loss"] != loss or selected.get("test_accessed") is not False:
+            raise ValueError("selection scope/loss mismatch")
+        for seed in protocol["training"]["final_seeds"]:
+            for kind in ("mlp", "vqc"):
+                cfg = dict(grid["selected_configurations"][kind])
+                cfg.update(seed=seed)
+                cases.append(cfg)
+            for kind in ("svm", "forest"):
+                cases.append({"kind": kind, "settings": selected["classical"][kind]["settings"], "seed": seed})
+    elif mode == "grid":
         if selection_record is None:
             raise ValueError("grid requires the recorded clean loss pilot")
         selected = json.loads(Path(selection_record).read_text())
@@ -71,12 +91,13 @@ def create_plan(root, mode, loss="squared_error", selection_record=None):
         for depth in ([2] if mode == "rehearsal" else [1, 2, 3, 4]):
             cases.append({"kind": "vqc", "depth": depth, "learning_rate": 0.001})
     for index, case in enumerate(cases):
-        case.update({"id": f"{case['kind']}-{index:02d}", "seed": 11,
-                     "epochs": 100 if mode == "grid" else 3, "patience": 10, "loss": loss})
+        case.update({"id": f"{case['kind']}-{index:02d}", "seed": case.get("seed", 11),
+                     "epochs": 100 if mode in ("grid", "seeds") else 3, "patience": 10, "loss": loss})
     body = {"schema_version": 1, "mode": mode, "scope": "development-only; test forbidden",
             "created_at_utc": datetime.now(timezone.utc).isoformat(), "cases": cases,
             "source_sha256": sources(), "protocol_sha256": EXPECTED_PROTOCOL_SHA256,
             "training_cap": 20000, "torch_threads": 2,
+            "grid_record_sha256": sha256_file(Path(grid_record) / "COMPLETED.json") if grid_record else None,
             "selection_record_sha256": sha256_file(Path(selection_record)) if selection_record else None,
             "git_commit": _git(ROOT, "rev-parse", "HEAD"), "git_dirty": bool(_git(ROOT, "status", "--porcelain"))}
     plan = {"plan_id": digest(body), "plan": body}
@@ -94,15 +115,15 @@ def load_plan(root):
     body = result["plan"]
     if digest(body) != result["plan_id"] or body["source_sha256"] != sources():
         raise ValueError("plan/source drift; create a new run instead of reusing artifacts")
-    if body["mode"] not in ("grid", "benchmark", "rehearsal") or body["protocol_sha256"] != EXPECTED_PROTOCOL_SHA256:
+    if body["mode"] not in ("grid", "benchmark", "rehearsal", "seeds") or body["protocol_sha256"] != EXPECTED_PROTOCOL_SHA256:
         raise ValueError("invalid development contract")
     if (np.__version__, scipy.__version__, sklearn.__version__, torch.__version__.split("+")[0]) != (
             "1.26.4", "1.13.1", "1.5.2", "2.4.1"):
         raise ValueError("use the verified pinned fusion environment")
     for case in body["cases"]:
-        if not re.fullmatch(r"(?:mlp|vqc)-\d\d", case["id"]) or case["kind"] not in ("mlp", "vqc"):
+        if not re.fullmatch(r"(?:mlp|vqc|svm|forest)-\d\d", case["id"]) or case["kind"] not in ("mlp", "vqc", "svm", "forest"):
             raise ValueError("unsafe task identifier/type")
-        if case["epochs"] != (100 if body["mode"] == "grid" else 3):
+        if case["epochs"] != (100 if body["mode"] in ("grid", "seeds") else 3):
             raise ValueError("unexpected training limit")
     return result
 
@@ -219,6 +240,7 @@ def prepare(root, cache_root=None):
         indices = training_sample(training, plan["plan"]["training_cap"])
         data = evaluation_data(validation)
         arrays = {"train_raw": raw[indices], "train_normalized": norm[indices],
+                  "train_groups": np.array([r["sequence"] for r in training])[indices],
                   "train_labels": np.array([r["paired_presence"] for r in training])[indices],
                   "validation_raw": vr, "validation_normalized": vn,
                   **{f"eval_{k}": v for k, v in data.items() if k != "attributes"}}
@@ -295,21 +317,32 @@ def run_case(root, index, fail_after_checkpoint=False):
             torch.set_num_threads(plan["plan"]["torch_threads"])
             torch.use_deterministic_algorithms(True)
             torch.manual_seed(case["seed"])
-            model = NeuralFusion(case["kind"], widths=case.get("widths", [16]), depth=case.get("depth", 2))
-            info = train_neural(model, values["train_normalized"], values["train_labels"],
-                values["validation_normalized"], data, epochs=case["epochs"], patience=case["patience"],
-                learning_rate=case["learning_rate"], seed=case["seed"], loss_kind=case["loss"])
-            model.save(attempt / "model.pt")
+            if case["kind"] in ("svm", "forest"):
+                from .models import ClassicalModel
+                model = ClassicalModel(case["kind"], seed=case["seed"], **case["settings"])
+                model.fit(values["train_raw"], values["train_labels"].astype(bool), values["train_groups"])
+                info = {"seconds": time.perf_counter() - started, "seed": case["seed"],
+                        "fold_support": getattr(model, "fold_support", None)}
+                model_name, validation_x = "model.joblib", values["validation_raw"]
+            else:
+                model = NeuralFusion(case["kind"], widths=case.get("widths", [16]), depth=case.get("depth", 2))
+                info = train_neural(model, values["train_normalized"], values["train_labels"],
+                    values["validation_normalized"], data, epochs=case["epochs"], patience=case["patience"],
+                    learning_rate=case["learning_rate"], seed=case["seed"], loss_kind=case["loss"])
+                model_name, validation_x = "model.pt", values["validation_normalized"]
+            model.save(attempt / model_name)
             if fail_after_checkpoint:
                 raise RuntimeError("Injected rehearsal interruption after checkpoint, before completion")
-            p, u = model.predict(values["validation_normalized"])
-            np.savez_compressed(attempt / "predictions.npz", probability=p, uncertainty=u)
+            p, u = model.predict(validation_x)
+            np.savez_compressed(attempt / "predictions.npz", probability=p, **({"uncertainty": u} if u is not None else {}))
+            threshold = select_threshold(data, p)
             result = {"case": case, "plan_id": plan["plan_id"], "input_id": input_id,
-                      "training": info, "validation": evaluate(data, p, u), "total_seconds": time.perf_counter() - started,
+                      "training": info, "validation": evaluate(data, p, u),
+                      "selected_threshold": threshold, "validation_selected_threshold": evaluate(data, p, u, threshold=threshold), "total_seconds": time.perf_counter() - started,
                       "max_rss_mib": memory_mib(), "host": socket.gethostname(), "slurm_job": os.environ.get("SLURM_JOB_ID"),
                       "torch": torch.__version__, "numpy": np.__version__, "scope": plan["plan"]["mode"]}
             atomic_write_json(attempt / "result.json", result)
-            files = [attempt / name for name in ("model.pt", "predictions.npz", "result.json")]
+            files = [attempt / name for name in (model_name, "predictions.npz", "result.json")]
             load_plan(root)
             atomic_write_json(folder / "COMPLETED.json", {"contract": contract,
                 "result": str((attempt / "result.json").relative_to(folder)),
@@ -339,6 +372,15 @@ def aggregate(root):
         result = {"plan_id": plan["plan_id"], "mode": plan["plan"]["mode"], "cases": results,
                   "selected_configurations": selected, "test_accessed": False,
                   "restart_policy": "Incomplete fits restart deterministically; completed verified fits are reused"}
+        if plan["plan"]["mode"] == "seeds":
+            result["seed_summary"] = {}
+            for kind in ("mlp", "vqc", "svm", "forest"):
+                fits = [r for r in results if r["case"]["kind"] == kind]
+                summary = {"seeds": [r["case"]["seed"] for r in fits]}
+                for key in ("edtc_sequence_mean", "brier"):
+                    values = [r["validation"][key] for r in fits]
+                    summary[key] = {"mean": float(np.mean(values)), "sample_std": float(np.std(values, ddof=1))}
+                result["seed_summary"][kind] = summary
         if (root / "COMPLETED.json").exists():
             marker = json.loads((root / "COMPLETED.json").read_text())
             verify_files(root, marker)

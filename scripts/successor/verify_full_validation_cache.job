@@ -1,0 +1,16 @@
+#!/bin/bash
+#SBATCH --account=gisr139746
+#SBATCH --partition=rome
+#SBATCH --job-name=verify_full_val
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=8G
+#SBATCH --time=00:30:00
+#SBATCH --output=/projects/prjs2348/mm-uav-threat-detection/logs/%x_%j.out
+set -euo pipefail
+cd "${THESIS_SOURCE_ROOT:?Set isolated source checkout}"
+module purge
+module load 2024 Miniconda3/24.7.1-0
+srun /home/jtouw/.conda/envs/thesis-detector/bin/python -u scripts/successor/verify_full_validation_cache.py \
+  --root "${THESIS_CACHE_OUTPUT:?Set full-validation cache root}" \
+  --clean /projects/prjs2348/mm-uav-threat-detection/outputs/caches/v1/clean/val
