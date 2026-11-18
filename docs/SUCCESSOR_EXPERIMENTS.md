@@ -193,3 +193,12 @@ key coverage, labels and unchanged-modality records against the clean parent.
 This stage extracts detector outputs only: it performs no training, threshold
 selection or test access. Full robustness evaluation follows successful cache
 verification; existing 201-pair-per-condition results remain pilot evidence.
+
+`evaluate_full_robustness.py` and `full_robustness.job` evaluate all 33 full
+validation conditions using the saved five-seed fits plus RGB, thermal, naive,
+ABF and DBF references. The preparation stage freezes reference thresholds from
+clean validation only; saved learned-model thresholds are reused throughout.
+Per-condition workers save predictions, complete metrics and conflict diagnostics.
+The clean worker checks reproduction of previously saved metrics. Dependent
+aggregation verifies artifacts and reports equal-condition robustness means and
+seed standard deviations. This CPU-only stage performs no training or test access.
