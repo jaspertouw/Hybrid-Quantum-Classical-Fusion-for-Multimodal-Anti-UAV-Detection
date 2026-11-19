@@ -82,7 +82,7 @@ def sensor_record(candidate, *, omitted=False, source_condition="clean", clipped
             "clipped_fraction": clipped_fraction, "noise_seed_hex": noise_seed_hex}
 
 
-def make_row(frame, condition, sensors, context_id):
+def make_row(frame, condition, sensors, context_id, *, expected_split=None):
     row = {"schema_version": SCHEMA_VERSION, "context_id": context_id,
            "key": frame["key"], "split": frame["split"], "sequence": frame["sequence"],
            "frame": frame["frame"], "condition": condition["id"],
@@ -90,16 +90,18 @@ def make_row(frame, condition, sensors, context_id):
            "ground_truth": {sensor: {key: frame[sensor][key]
                             for key in ("present", "box_xywh", "box_valid")} for sensor in SENSORS},
            **sensors}
-    validate_row(row, condition, context_id, frame=frame)
+    validate_row(row, condition, context_id, frame=frame, expected_split=expected_split)
     return row
 
 
-def validate_row(row, condition, context_id, *, frame=None):
+def validate_row(row, condition, context_id, *, frame=None, expected_split=None):
     if row.get("schema_version") != SCHEMA_VERSION or row.get("context_id") != context_id:
         raise ValueError("cache schema/provenance mismatch")
     if row.get("condition") != condition["id"]:
         raise ValueError("cache condition mismatch")
-    if row.get("split") not in ("train", "val"):
+    if expected_split is not None and expected_split not in ("train", "val", "test"):
+        raise ValueError("unknown expected split")
+    if row.get("split") not in (("train", "val") if expected_split is None else (expected_split,)):
         raise ValueError("development cache forbids test/unknown splits")
     if type(row.get("frame")) is not int or row["frame"] < 1:
         raise ValueError("invalid cache frame number")
@@ -157,7 +159,7 @@ def shard_path(root, condition, sequence):
     return Path(root) / condition["id"] / sequence
 
 
-def read_shard(path, condition, context_id, frames=None):
+def read_shard(path, condition, context_id, frames=None, *, expected_split=None):
     path = Path(path)
     marker = json.loads((path / "COMPLETED.json").read_text())
     data = path / "rows.jsonl"
@@ -173,15 +175,15 @@ def read_shard(path, condition, context_id, frames=None):
     for row in rows:
         if row["sequence"] != path.name:
             raise ValueError("row is stored in the wrong sequence shard")
-        validate_row(row, condition, context_id, frame=None if expected is None else expected[row["key"]])
+        validate_row(row, condition, context_id, frame=None if expected is None else expected[row["key"]], expected_split=expected_split)
     return rows, marker
 
 
-def write_shard(path, rows, condition, context_id, frames):
+def write_shard(path, rows, condition, context_id, frames, *, expected_split=None):
     """Publish rows and their completion marker in one atomic directory rename."""
     path = Path(path)
     if path.exists():
-        existing, marker = read_shard(path, condition, context_id, frames)
+        existing, marker = read_shard(path, condition, context_id, frames, expected_split=expected_split)
         if existing != rows:
             raise RuntimeError("refusing to replace a different completed shard")
         return marker
@@ -193,7 +195,7 @@ def write_shard(path, rows, condition, context_id, frames):
     if len(rows) != len(expected) or {row["key"] for row in rows} != set(expected):
         raise ValueError("cannot publish an incomplete shard")
     for row in rows:
-        validate_row(row, condition, context_id, frame=expected[row["key"]])
+        validate_row(row, condition, context_id, frame=expected[row["key"]], expected_split=expected_split)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = Path(tempfile.mkdtemp(prefix=f".{path.name}.partial-", dir=path.parent))
     try:
@@ -212,7 +214,7 @@ def write_shard(path, rows, condition, context_id, frames):
             shutil.rmtree(temporary)  # only the staging directory created by this call
 
 
-def finalize(root, context_id, frames_by_sequence, condition_records):
+def finalize(root, context_id, frames_by_sequence, condition_records, *, expected_split=None):
     root = Path(root)
     if not frames_by_sequence or not condition_records:
         raise ValueError("cannot finalize an empty cache")
@@ -220,7 +222,7 @@ def finalize(root, context_id, frames_by_sequence, condition_records):
     for condition in condition_records:
         for sequence, frames in sorted(frames_by_sequence.items()):
             path = shard_path(root, condition, sequence)
-            _rows, marker = read_shard(path, condition, context_id, frames)
+            _rows, marker = read_shard(path, condition, context_id, frames, expected_split=expected_split)
             shards.append({"path": str(path.relative_to(root)), "condition": condition,
                            "rows": marker["rows"], "sha256": marker["sha256"]})
     index = {"schema_version": SCHEMA_VERSION, "context_id": context_id,
@@ -229,12 +231,14 @@ def finalize(root, context_id, frames_by_sequence, condition_records):
     return index
 
 
-def iter_cache(root):
+def iter_cache(root, *, expected_split=None):
     """Validate the whole completed collection before yielding its first row."""
     root = Path(root)
     metadata = json.loads((root / "CACHE.json").read_text())
     index = json.loads((root / "COMPLETED.json").read_text())
     identifier = digest(metadata["context"])
+    if expected_split is not None and metadata["context"].get("split") != expected_split:
+        raise ValueError("cache split mismatch")
     if identifier != metadata["context_id"] or identifier != index["context_id"]:
         raise ValueError("cache index provenance mismatch")
     total = 0
@@ -245,7 +249,7 @@ def iter_cache(root):
         path = (root / shard["path"]).resolve()
         if not path.is_relative_to(root.resolve()):
             raise ValueError("cache index points outside its root")
-        rows, marker = read_shard(path, shard["condition"], identifier)
+        rows, marker = read_shard(path, shard["condition"], identifier, expected_split=expected_split)
         if marker["sha256"] != shard["sha256"] or marker["rows"] != shard["rows"]:
             raise ValueError("cache index/shard mismatch")
         for row in rows:
@@ -267,5 +271,5 @@ def iter_cache(root):
             if digest(sorted(keys)) != context["selected_keys_sha256"]:
                 raise ValueError("cache frame coverage mismatch")
     for path, condition in validated:
-        rows, _marker = read_shard(path, condition, identifier)
+        rows, _marker = read_shard(path, condition, identifier, expected_split=expected_split)
         yield from rows

@@ -10,12 +10,15 @@ import numpy as np
 from .detector_cache import FEATURE_ORDER, digest
 
 
-def validate_development(rows, *, fitting=False):
+def validate_development(rows, *, fitting=False, heldout=False):
     if not rows:
         raise ValueError("empty feature input")
+    if fitting and heldout:
+        raise ValueError("feature fitting is forbidden on held-out data")
+    allowed = ("train",) if fitting else ("test",) if heldout else ("train", "val")
     seen = set()
     for row in rows:
-        if row["split"] not in (("train",) if fitting else ("train", "val")):
+        if row["split"] not in allowed:
             raise ValueError("fitting requires train; test is locked")
         if fitting and row["condition"] != "clean":
             raise ValueError("fit shared features on clean training only")
@@ -63,8 +66,8 @@ def fit_features(rows):
             "fit_context_ids": sorted({r["context_id"] for r in rows})}
 
 
-def transform_features(rows, fitted):
-    validate_development(rows)
+def transform_features(rows, fitted, *, heldout=False):
+    validate_development(rows, heldout=heldout)
     if fitted["fit_split"] != "train" or fitted["feature_order"] != list(FEATURE_ORDER):
         raise ValueError("invalid fitted feature contract")
     raw, hits = capped_features(rows, fitted["caps"])

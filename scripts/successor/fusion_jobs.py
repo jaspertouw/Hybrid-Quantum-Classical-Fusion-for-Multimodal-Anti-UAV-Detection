@@ -21,7 +21,7 @@ def main():
     parser.add_argument("--work-root", type=Path, required=True)
     sub = parser.add_subparsers(dest="command", required=True)
     plan = sub.add_parser("plan")
-    plan.add_argument("--mode", choices=("grid", "benchmark", "rehearsal", "seeds"), required=True)
+    plan.add_argument("--mode", choices=("grid", "benchmark", "rehearsal", "seeds", "ablations"), required=True)
     plan.add_argument("--selection-record", type=Path)
     plan.add_argument("--grid-record", type=Path)
     plan.add_argument("--loss", choices=("cross_entropy", "squared_error"), default="squared_error")

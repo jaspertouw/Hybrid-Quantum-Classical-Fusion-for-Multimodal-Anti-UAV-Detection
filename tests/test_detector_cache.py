@@ -49,6 +49,21 @@ def test_roundtrip_preserves_labels_uncapped_values_and_vacuous_misses(tmp_path)
         "b_uav": 0.0, "semantic_uncertainty": 1.0, "objectness": 0.0, "spatial_uncertainty": None}
 
 
+def test_heldout_cache_requires_explicit_split(tmp_path):
+    test_frame = {**frame(), "split": "test", "key": "test/sequence/000001"}
+    sensors = {sensor: cache.sensor_record(None) for sensor in cache.SENSORS}
+    context = cache.initialize(tmp_path, {"split": "test", "conditions": [CLEAN]})
+    with pytest.raises(ValueError, match="forbids test"):
+        cache.make_row(test_frame, CLEAN, sensors, context)
+    row = cache.make_row(test_frame, CLEAN, sensors, context, expected_split="test")
+    cache.write_shard(cache.shard_path(tmp_path, CLEAN, "sequence"), [row], CLEAN, context,
+                      [test_frame], expected_split="test")
+    cache.finalize(tmp_path, context, {"sequence": [test_frame]}, [CLEAN], expected_split="test")
+    assert list(cache.iter_cache(tmp_path, expected_split="test")) == [row]
+    with pytest.raises(ValueError, match="forbids test"):
+        list(cache.iter_cache(tmp_path))
+
+
 def test_resume_verifies_completed_shard_and_refuses_context_drift(tmp_path):
     frames, rows, path, identifier, marker = create(tmp_path)
     assert cache.read_shard(path, CLEAN, identifier, frames)[0] == rows

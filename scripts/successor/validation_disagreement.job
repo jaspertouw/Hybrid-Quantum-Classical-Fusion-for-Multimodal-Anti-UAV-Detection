@@ -1,0 +1,18 @@
+#!/bin/bash
+#SBATCH --account=gisr139746
+#SBATCH --partition=rome
+#SBATCH --job-name=validation_disagreement
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=8G
+#SBATCH --time=00:30:00
+#SBATCH --output=/projects/prjs2348/mm-uav-threat-detection/logs/%x_%j.out
+
+set -euo pipefail
+readonly PROJECT=/projects/prjs2348/mm-uav-threat-detection
+cd "${THESIS_SOURCE_ROOT:?Set isolated source root}"
+module purge
+module load 2024 Miniconda3/24.7.1-0
+srun "$PROJECT/environments/thesis-fusion-cpu-v1/bin/python" -u scripts/successor/prepare_final_validation.py cutoff \
+  --cache "$PROJECT/outputs/caches/v1/corrupted_validation_full" \
+  --output "${THESIS_VALIDATION_OUTPUT:?Set output path}"

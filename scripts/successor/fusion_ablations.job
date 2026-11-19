@@ -1,0 +1,12 @@
+#!/bin/bash
+#SBATCH --account=gisr139746
+#SBATCH --partition=rome
+#SBATCH --job-name=fusion_ablations
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=6G
+#SBATCH --time=00:30:00
+#SBATCH --output=/projects/prjs2348/mm-uav-threat-detection/logs/%x_%A_%a.out
+
+set -euo pipefail
+exec bash "${THESIS_SOURCE_ROOT:?Set the isolated source snapshot root}/scripts/successor/run_fusion_stage.sh" ablations

@@ -57,14 +57,18 @@ def select_frames(manifest, split, *, pilot=False, per_sequence=3, sequence_limi
 def contracts(args, repository):
     if (args.dataset_root / "test").exists():
         raise RuntimeError("development cache requires the test split to remain absent")
+    return detector_contracts(args.phase2_manifest, repository)
+
+
+def detector_contracts(phase2_manifest, repository):
     phase5_path = repository / "experiments/protocol/corruptions_v1.json"
     phase5 = json.loads(phase5_path.read_text())
-    if phase5["status"] != "frozen" or sha256_file(args.phase2_manifest) != phase5["phase2_completion_sha256"]:
+    if phase5["status"] != "frozen" or sha256_file(phase2_manifest) != phase5["phase2_completion_sha256"]:
         raise ValueError("Phase 2/5 identity mismatch")
     for relative, expected in phase5["implementation_sha256"].items():
         if sha256_file(repository / relative) != expected:
             raise RuntimeError(f"frozen corruption source changed: {relative}")
-    phase2 = load_phase2_manifest(args.phase2_manifest, repository=repository)
+    phase2 = load_phase2_manifest(phase2_manifest, repository=repository)
     pair = load_detector_pair(Path(phase2["detector_pair"]["path"]))
     if tuple(json.loads(pair.protocol_path.read_text())["features"]["order"]) != cache.FEATURE_ORDER:
         raise ValueError("cache feature order differs from the frozen protocol")

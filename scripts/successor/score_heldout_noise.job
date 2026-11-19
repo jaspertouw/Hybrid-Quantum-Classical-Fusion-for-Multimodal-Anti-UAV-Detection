@@ -1,0 +1,19 @@
+#!/bin/bash
+#SBATCH --account=gisr139746
+#SBATCH --partition=rome
+#SBATCH --job-name=heldout_noise
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=8G
+#SBATCH --time=00:15:00
+set -euo pipefail
+module purge
+module load 2024 Miniconda3/24.7.1-0
+export OMP_NUM_THREADS=2
+cd "${THESIS_NOISE_SOURCE:?}"
+conditions=(clean rgb_gaussian_noise_s3 thermal_gaussian_noise_s3)
+condition="${conditions[${SLURM_ARRAY_TASK_ID:?}]}"
+srun --ntasks=1 /projects/prjs2348/mm-uav-threat-detection/environments/thesis-fusion-cpu-v1/bin/python \
+  -u scripts/successor/score_heldout_noise.py --run "${THESIS_HELDOUT_ROOT:?}" \
+  --release-sha256 "${THESIS_RELEASE_SHA256:?}" --condition "$condition" \
+  --output "${THESIS_NOISE_OUTPUT:?}/$condition.json"

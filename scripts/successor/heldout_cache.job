@@ -1,0 +1,33 @@
+#!/bin/bash
+#SBATCH --account=gisr139746
+#SBATCH --partition=gpu_a100
+#SBATCH --gpus=1
+#SBATCH --ntasks=1
+#SBATCH --job-name=heldout_cache
+#SBATCH --cpus-per-task=8
+#SBATCH --mem=24G
+#SBATCH --time=02:00:00
+
+set -euo pipefail
+readonly project=/projects/prjs2348/mm-uav-threat-detection
+cd "${THESIS_SOURCE_ROOT:?isolated source required}"
+module purge
+module load 2024 Miniconda3/24.7.1-0
+readonly python=/home/jtouw/.conda/envs/thesis-detector/bin/python
+readonly stage="${THESIS_CACHE_STAGE:?cache stage required}"
+common=(--phase2 "$project/outputs/manifests/phase2_completion_v1.json"
+        --dataset "${THESIS_DATASET_ROOT:?dataset root required}"
+        --derived "${THESIS_DERIVED_ROOT:?derived root required}"
+        --manifest "${THESIS_FRAME_MANIFEST:?frame manifest path required}"
+        --output "${THESIS_CACHE_ROOT:?cache root required}")
+if [[ "$stage" == rehearsal ]]; then
+    for index in 0 1 32; do
+        srun --ntasks=1 "$python" -u scripts/successor/heldout_cache.py extract "${common[@]}" --rehearsal --index "$index"
+    done
+    srun --ntasks=1 "$python" -u scripts/successor/heldout_cache.py verify "${common[@]}" --rehearsal
+else
+    srun --ntasks=1 "$python" -u scripts/successor/heldout_cache.py "$stage" "${common[@]}" \
+        --release "${THESIS_RELEASE:?frozen release required}" \
+        --release-sha256 "${THESIS_RELEASE_SHA256:?release hash required}" \
+        --index "${SLURM_ARRAY_TASK_ID:-0}"
+fi

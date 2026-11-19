@@ -90,6 +90,13 @@ def build_development_manifest(
     forbidden = set(selected_splits) - ALLOWED_SPLITS
     if forbidden:
         raise ValueError(f"development manifest forbids splits: {sorted(forbidden)}")
+    return _build_manifest(dataset_root, output_path, summary_path, derived_root=derived_root,
+                           selected_splits=selected_splits, check_images=check_images,
+                           sequence_counts=EXPECTED_SEQUENCE_COUNTS)
+
+
+def _build_manifest(dataset_root, output_path, summary_path, *, derived_root, selected_splits,
+                    check_images, sequence_counts):
     if check_images and derived_root is None:
         raise ValueError("derived_root is required when check_images=True")
     derived_root = derived_root.resolve() if derived_root else None
@@ -113,7 +120,7 @@ def build_development_manifest(
                     and (path / "infrared.json").is_file()
                     and (path / "visible.json").is_file()
                 )
-                expected = EXPECTED_SEQUENCE_COUNTS[split]
+                expected = sequence_counts[split]
                 if len(sequences) != expected:
                     raise ValueError(
                         f"expected {expected} {split} sequences, found {len(sequences)}"

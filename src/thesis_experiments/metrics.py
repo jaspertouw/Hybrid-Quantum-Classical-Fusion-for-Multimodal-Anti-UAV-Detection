@@ -6,9 +6,10 @@ import numpy as np
 from .paired_evaluation import Candidate, corrected_dms_winner, frame_iou
 
 
-def evaluation_data(rows, sensor=None):
-    if not rows or any(r["split"] not in ("train", "val") for r in rows):
-        raise ValueError("evaluation requires development data; test is locked")
+def evaluation_data(rows, sensor=None, *, heldout=False):
+    allowed = ("test",) if heldout else ("train", "val")
+    if not rows or any(r["split"] not in allowed for r in rows):
+        raise ValueError("evaluation requires rows from the authorized split")
     if len({(r["condition"], r["key"]) for r in rows}) != len(rows):
         raise ValueError("duplicate evaluation rows")
     if len({r["condition"] for r in rows}) != 1:

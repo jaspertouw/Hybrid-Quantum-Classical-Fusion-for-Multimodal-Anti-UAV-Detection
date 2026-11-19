@@ -36,8 +36,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def sources():
+    launcher_dir = ROOT / "scripts/successor"
+    launchers = ("fusion_jobs.py", "run_fusion_stage.sh", "submit_fusion_array.sh",
+                 "fusion_grid.job", "fusion_seeds.job", "fusion_ablations.job", "fusion_tasks.job",
+                 "submit_fusion_grid.sh", "submit_fusion_seeds.sh", "submit_fusion_ablations.sh")
     paths = [*sorted((ROOT / "src/thesis_experiments").glob("*.py")),
-             ROOT / "scripts/successor/fusion_jobs.py", ROOT / "experiments/protocol/v1.json",
+             *(launcher_dir / name for name in launchers), ROOT / "experiments/protocol/v1.json",
              ROOT / "environments/fusion_constraints.txt"]
     return {str(path.relative_to(ROOT)): sha256_file(path) for path in paths}
 
@@ -48,13 +52,38 @@ def memory_mib():
 
 def create_plan(root, mode, loss="squared_error", selection_record=None, grid_record=None):
     root = Path(root)
-    if mode not in ("rehearsal", "benchmark", "grid", "seeds") or loss not in ("cross_entropy", "squared_error"):
+    if mode not in ("rehearsal", "benchmark", "grid", "seeds", "ablations") or loss not in ("cross_entropy", "squared_error"):
         raise ValueError("invalid development plan mode/loss")
     if sha256_file(ROOT / "experiments/protocol/v1.json") != EXPECTED_PROTOCOL_SHA256:
         raise ValueError("frozen protocol changed")
     protocol = json.loads((ROOT / "experiments/protocol/v1.json").read_text())
     cases = []
-    if mode == "seeds":
+    if mode == "ablations":
+        if selection_record is None or grid_record is None:
+            raise ValueError("ablations require the loss selection and completed grid")
+        selection = json.loads(Path(selection_record).read_text())
+        grid_root = Path(grid_record)
+        marker = json.loads((grid_root / "COMPLETED.json").read_text())
+        verify_files(grid_root, marker)
+        grid = json.loads((grid_root / "metrics/aggregate.json").read_text())
+        if (grid["mode"] != "grid" or grid["test_accessed"] is not False
+                or grid["plan_id"] != marker["plan_id"]
+                or selection["shared_loss"] != loss or selection["test_accessed"] is not False):
+            raise ValueError("ablation selection scope or identity mismatch")
+        baseline = grid["selected_configurations"]["vqc"]
+        if baseline["depth"] != 4 or baseline["loss"] != loss:
+            raise ValueError("expected the verified depth-four comparator")
+        circuits = [
+            ("depth_1", 1, "ring", True), ("reference", 2, "ring", True),
+            ("depth_3", 3, "ring", True), ("no_cnot", 2, "none", True),
+            ("no_reuploading", 2, "ring", False), ("chain_depth_2", 2, "chain", True),
+        ]
+        for name, depth, layout, reupload in circuits:
+            for seed in protocol["training"]["final_seeds"]:
+                cases.append({"kind": "vqc", "variant": name, "depth": depth, "layout": layout,
+                              "reupload": reupload, "seed": seed,
+                              "learning_rate": baseline["learning_rate"]})
+    elif mode == "seeds":
         if selection_record is None or grid_record is None:
             raise ValueError("seed runs require classical/loss and neural grid records")
         selected = json.loads(Path(selection_record).read_text())
@@ -92,7 +121,7 @@ def create_plan(root, mode, loss="squared_error", selection_record=None, grid_re
             cases.append({"kind": "vqc", "depth": depth, "learning_rate": 0.001})
     for index, case in enumerate(cases):
         case.update({"id": f"{case['kind']}-{index:02d}", "seed": case.get("seed", 11),
-                     "epochs": 100 if mode in ("grid", "seeds") else 3, "patience": 10, "loss": loss})
+                     "epochs": 100 if mode in ("grid", "seeds", "ablations") else 3, "patience": 10, "loss": loss})
     body = {"schema_version": 1, "mode": mode, "scope": "development-only; test forbidden",
             "created_at_utc": datetime.now(timezone.utc).isoformat(), "cases": cases,
             "source_sha256": sources(), "protocol_sha256": EXPECTED_PROTOCOL_SHA256,
@@ -115,7 +144,7 @@ def load_plan(root):
     body = result["plan"]
     if digest(body) != result["plan_id"] or body["source_sha256"] != sources():
         raise ValueError("plan/source drift; create a new run instead of reusing artifacts")
-    if body["mode"] not in ("grid", "benchmark", "rehearsal", "seeds") or body["protocol_sha256"] != EXPECTED_PROTOCOL_SHA256:
+    if body["mode"] not in ("grid", "benchmark", "rehearsal", "seeds", "ablations") or body["protocol_sha256"] != EXPECTED_PROTOCOL_SHA256:
         raise ValueError("invalid development contract")
     if (np.__version__, scipy.__version__, sklearn.__version__, torch.__version__.split("+")[0]) != (
             "1.26.4", "1.13.1", "1.5.2", "2.4.1"):
@@ -123,7 +152,7 @@ def load_plan(root):
     for case in body["cases"]:
         if not re.fullmatch(r"(?:mlp|vqc|svm|forest)-\d\d", case["id"]) or case["kind"] not in ("mlp", "vqc", "svm", "forest"):
             raise ValueError("unsafe task identifier/type")
-        if case["epochs"] != (100 if body["mode"] in ("grid", "seeds") else 3):
+        if case["epochs"] != (100 if body["mode"] in ("grid", "seeds", "ablations") else 3):
             raise ValueError("unexpected training limit")
     return result
 
@@ -325,7 +354,8 @@ def run_case(root, index, fail_after_checkpoint=False):
                         "fold_support": getattr(model, "fold_support", None)}
                 model_name, validation_x = "model.joblib", values["validation_raw"]
             else:
-                model = NeuralFusion(case["kind"], widths=case.get("widths", [16]), depth=case.get("depth", 2))
+                model = NeuralFusion(case["kind"], widths=case.get("widths", [16]), depth=case.get("depth", 2),
+                                     layout=case.get("layout", "ring"), reupload=case.get("reupload", True))
                 info = train_neural(model, values["train_normalized"], values["train_labels"],
                     values["validation_normalized"], data, epochs=case["epochs"], patience=case["patience"],
                     learning_rate=case["learning_rate"], seed=case["seed"], loss_kind=case["loss"])
@@ -381,6 +411,21 @@ def aggregate(root):
                     values = [r["validation"][key] for r in fits]
                     summary[key] = {"mean": float(np.mean(values)), "sample_std": float(np.std(values, ddof=1))}
                 result["seed_summary"][kind] = summary
+        if plan["plan"]["mode"] == "ablations":
+            from .metrics import bootstrap_edtc
+            variants = sorted({r["case"]["variant"] for r in results})
+            paired = {variant: {r["case"]["seed"]: {"clean": r["validation"]["per_sequence_edtc"]}
+                                for r in results if r["case"]["variant"] == variant}
+                      for variant in variants}
+            result["ablation_summary"] = {}
+            for variant in variants:
+                fits = [r for r in results if r["case"]["variant"] == variant]
+                summary = {}
+                for metric in ("edtc_sequence_mean", "brier", "ece"):
+                    values = [r["validation"][metric] for r in fits]
+                    summary[metric] = {"mean": float(np.mean(values)), "sample_std": float(np.std(values, ddof=1))}
+                summary["edtc_delta_vs_depth_2_ring"] = bootstrap_edtc(paired[variant], paired["reference"], ["clean"])
+                result["ablation_summary"][variant] = summary
         if (root / "COMPLETED.json").exists():
             marker = json.loads((root / "COMPLETED.json").read_text())
             verify_files(root, marker)
