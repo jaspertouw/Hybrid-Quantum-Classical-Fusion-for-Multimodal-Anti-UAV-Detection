@@ -39,6 +39,11 @@ runs/
 wandb/
 tensorboard/
 *.out
+*.log
+*.err
+*.stderr
+*.stdout
+mlruns/
 
 # Keep YOLOv5's required W&B compatibility source while ignoring run artifacts.
 !resources/EDTC/yolov5/utils/loggers/wandb/
