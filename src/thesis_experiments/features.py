@@ -11,6 +11,7 @@ from .detector_cache import FEATURE_ORDER, digest
 
 
 def validate_development(rows, *, fitting=False, heldout=False):
+    """Enforce split membership and unique condition/frame keys before transforming or fitting."""
     if not rows:
         raise ValueError("empty feature input")
     if fitting and heldout:
@@ -29,6 +30,7 @@ def validate_development(rows, *, fitting=False, heldout=False):
 
 
 def capped_features(rows, caps):
+    """Build RGB then thermal features, encoding misses with each sensor's fitted spatial cap."""
     values = []
     hits = {s: 0 for s in ("rgb", "thermal")}
     for row in rows:
@@ -50,6 +52,7 @@ def capped_features(rows, caps):
 
 
 def fit_features(rows):
+    """Fit sensor-specific spatial caps and per-feature ranges on the full clean training cache."""
     validate_development(rows, fitting=True)
     caps = {}
     for sensor in ("rgb", "thermal"):
@@ -67,6 +70,7 @@ def fit_features(rows):
 
 
 def transform_features(rows, fitted, *, heldout=False):
+    """Apply the frozen caps and ranges, returning raw features, normalized inputs and clipping counts."""
     validate_development(rows, heldout=heldout)
     if fitted["fit_split"] != "train" or fitted["feature_order"] != list(FEATURE_ORDER):
         raise ValueError("invalid fitted feature contract")

@@ -53,7 +53,6 @@ Usage (on Snellius):
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import math
 import sys
@@ -70,6 +69,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from resources.EDTC.lib.utils.eval_metrics import compute_auroc, iou_xywh
+from src.sequence_logs import load_labels, load_predictions, load_seq_log
 
 # Per-seed result-folder naming (mirrors analyse_separability_detonly_seeds.job
 # and print_metrics_tables.py::_seed_runs): seed 0 has no suffix, seeds 1/2 add
@@ -97,36 +97,6 @@ def folder_for(base: Path, modality: str, seed: int) -> Path:
     """
     suffix = "_peak" if seed == 0 else f"_seed{seed}"
     return base / f"val_results_detector_only_{modality}{suffix}"
-
-
-# ---------------------------------------------------------------------------
-# Loading (mirrors analyse_uncertainty_separability_detonly.py verbatim)
-# ---------------------------------------------------------------------------
-
-def load_seq_log(csv_path: Path):
-    with open(csv_path, newline="") as f:
-        return list(csv.DictReader(f))
-
-
-def load_predictions(txt_path: Path):
-    preds = []
-    with open(txt_path) as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                preds.append([0.0, 0.0, 0.0, 0.0])
-                continue
-            parts = line.replace("\t", ",").split(",")
-            preds.append([float(p) for p in parts[:4]])
-    return preds
-
-
-def load_labels(seq_dir: Path):
-    with open(seq_dir / "IR_label.json") as f:
-        ir = json.load(f)
-    with open(seq_dir / "visible_label.json") as f:
-        rgb = json.load(f)
-    return ir["exist"], ir["gt_rect"], rgb["exist"], rgb["gt_rect"]
 
 
 def _f(v):
@@ -316,6 +286,7 @@ def _mean_std(vals):
 
 
 def aggregate_config(base, dataset_root, modality, seeds, success_iou):
+    """Summarize uncertainty separately by seed and pool observations for the histograms."""
     per_seed = []
     pooled_succ, pooled_fail = [], []
     for seed in seeds:

@@ -8,6 +8,7 @@ from .neural_fusion import apply_gate, rotation
 
 
 def conjugate(density, gate, qubit):
+    """Apply a local unitary on both sides of each four-qubit density matrix."""
     batch = len(density)
     repeated = gate.expand(batch, -1, -1).repeat_interleave(16, dim=0)
     left = apply_gate(density.mT.reshape(-1, 16), repeated, qubit).reshape(batch, 16, 16).mT
@@ -15,6 +16,7 @@ def conjugate(density, gate, qubit):
 
 
 def depolarize(density, qubit, rate):
+    """Mix the identity, X, Y and Z actions on one qubit at the specified error rate."""
     bits = torch.arange(16, device=density.device)
     flip = bits ^ (1 << (3 - qubit))
     z = 1 - 2 * ((bits >> (3 - qubit)) & 1)

@@ -24,6 +24,7 @@ from src.thesis_experiments.provenance import sha256_file
 
 
 class Probe(torch.nn.Module):
+    """Expose four circuit measurements and both evidential outputs for differentiation."""
     def __init__(self, model):
         super().__init__()
         self.model = model
@@ -35,6 +36,7 @@ class Probe(torch.nn.Module):
 
 
 def sensitivity(model, features):
+    """Average squared derivatives over frames before taking the root for each input or angle."""
     probe = Probe(model)
 
     def outputs(x, angles):

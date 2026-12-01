@@ -21,18 +21,31 @@ from src.thesis_experiments.io import atomic_write_json
 
 
 def condition_ids():
-    # Metadata only: evaluation must not import image-corruption dependencies.
+    """List clean, corruption and dropout IDs in job-array order without image dependencies."""
     from src.thesis_experiments.detector_contract import EXPECTED_PROTOCOL_SHA256
-    path=ROOT/'experiments/protocol/v1.json'
-    if sha256_file(path)!=EXPECTED_PROTOCOL_SHA256:raise ValueError('frozen protocol changed')
-    p=json.loads(path.read_text())['corruptions']
-    families=[('rgb_gaussian_noise', 'gaussian_noise_sigma'),('thermal_gaussian_noise','gaussian_noise_sigma'),
-              ('rgb_gaussian_blur','gaussian_blur_sigma'),('thermal_gaussian_blur','gaussian_blur_sigma'),
-              ('rgb_illumination','rgb_illumination_multiplier'),('thermal_contrast','thermal_contrast_multiplier')]
-    return ['clean']+[f'{name}_s{i+1}' for name,key in families for i in range(len(p[key]))]+['rgb_dropout','thermal_dropout']
+
+    path = ROOT / "experiments/protocol/v1.json"
+    if sha256_file(path) != EXPECTED_PROTOCOL_SHA256:
+        raise ValueError("frozen protocol changed")
+    settings = json.loads(path.read_text())["corruptions"]
+    families = (
+        ("rgb_gaussian_noise", "gaussian_noise_sigma"),
+        ("thermal_gaussian_noise", "gaussian_noise_sigma"),
+        ("rgb_gaussian_blur", "gaussian_blur_sigma"),
+        ("thermal_gaussian_blur", "gaussian_blur_sigma"),
+        ("rgb_illumination", "rgb_illumination_multiplier"),
+        ("thermal_contrast", "thermal_contrast_multiplier"),
+    )
+    corruptions = [
+        f"{family}_s{severity}"
+        for family, key in families
+        for severity in range(1, len(settings[key]) + 1)
+    ]
+    return ["clean", *corruptions, "rgb_dropout", "thermal_dropout"]
 
 
 def verified_run(run):
+    """Require a completed seed plan and the same scientific source used during fitting."""
     marker=json.loads((run/'COMPLETED.json').read_text())
     verify_files(run,marker)
     plan=json.loads((run/'PLAN.json').read_text())
@@ -46,6 +59,7 @@ def verified_run(run):
 
 
 def contract(a):
+    """Bind this evaluation to the fit, cache verification record and source digests."""
     return {'run_completion_sha256':sha256_file(a.run/'COMPLETED.json'),
             'verified_caches_sha256':sha256_file(a.cache_root/'corrupted_validation_full/FULL_VALIDATION_VERIFIED.json'),
             'source_sha256':sha256_file(Path(__file__)),
@@ -53,6 +67,7 @@ def contract(a):
 
 
 def prepare(a):
+    """Freeze reference-model thresholds on the clean validation parent."""
     plan=verified_run(a.run)
     rows=list(iter_cache(a.cache_root/'clean/val'))
     metadata=json.loads((a.run/'caches/prepared/data.json').read_text())
@@ -77,6 +92,7 @@ def prepare(a):
 
 
 def worker(a):
+    """Score one validation condition with the frozen fits and references."""
     plan=verified_run(a.run)
     frozen=json.loads((a.output/'PLAN.json').read_text())
     if contract(a)!=frozen['contract']:raise ValueError('evaluation inputs/source drift')
@@ -139,6 +155,7 @@ def worker(a):
 
 
 def aggregate(a):
+    """Check completed conditions and summarize the full validation comparison."""
     frozen=json.loads((a.output/'PLAN.json').read_text())
     if contract(a)!=frozen['contract']:raise ValueError('source/input drift')
     reports={}

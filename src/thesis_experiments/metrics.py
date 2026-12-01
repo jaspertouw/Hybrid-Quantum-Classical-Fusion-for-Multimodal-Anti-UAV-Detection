@@ -7,6 +7,7 @@ from .paired_evaluation import Candidate, corrected_dms_winner, frame_iou
 
 
 def evaluation_data(rows, sensor=None, *, heldout=False):
+    """Align native IoUs and sequence indices for a named sensor or the fixed spatial rule."""
     allowed = ("test",) if heldout else ("train", "val")
     if not rows or any(r["split"] not in allowed for r in rows):
         raise ValueError("evaluation requires rows from the authorized split")
@@ -32,26 +33,39 @@ def evaluation_data(rows, sensor=None, *, heldout=False):
             "inverse": inverse, "attributes": [r["attributes"] for r in rows]}
 
 
-def sequence_scores(data, probability, threshold=0.5):
+def acceptance_mask(available, probability, threshold):
+    """Emit an available box for a strict UAV majority that reaches the frozen cutoff."""
     p = np.asarray(probability)
-    accepted = data["available"] & (p > 0.5) & (p >= threshold)
+    return available & (p > 0.5) & (p >= threshold)
+
+
+def sequence_scores(data, probability, threshold=0.5):
+    """Return one EDTC score per sequence and the frame-level reporting mask."""
+    accepted = acceptance_mask(data["available"], probability, threshold)
+    return edtc_by_sequence(data, data["iou"], accepted), accepted
+
+
+def edtc_by_sequence(data, overlaps, accepted):
+    """Apply EDTC's zero-overlap penalty within each sequence under the supplied reporting mask."""
     y, group = data["label"], data["inverse"]
-    iou = np.where(accepted, data["iou"], 0.)
+    iou = np.where(accepted, overlaps, 0.)
     size = np.bincount(group)
     present = np.bincount(group, weights=y)
     failures = np.bincount(group, weights=y & (iou <= 0))
     fraction = np.divide(failures, present, out=np.zeros_like(present), where=present > 0)
     reward = np.bincount(group, weights=np.where(y, iou, ~accepted))
-    return reward / size - 0.2 * fraction ** 0.3, accepted
+    return reward / size - 0.2 * fraction ** 0.3
 
 
 def select_threshold(data, probability):
+    """Maximize mean validation EDTC, breaking ties in favour of the lowest cutoff."""
     scores = [(float(sequence_scores(data, probability, t)[0].mean()), t)
               for t in np.linspace(0.5, 0.95, 10)]
     return max(scores, key=lambda pair: (pair[0], -pair[1]))[1]
 
 
 def reliability(probability, target, bins=10):
+    """Summarize predicted probabilities and observed frequencies in equal-width bins."""
     p, y = np.asarray(probability), np.asarray(target)
     indices = np.minimum((p * bins).astype(int), bins - 1)
     result = []
@@ -64,6 +78,7 @@ def reliability(probability, target, bins=10):
 
 
 def error_ranking(errors, score):
+    """Rank binary errors and retain support counts when a class is absent."""
     from sklearn.metrics import average_precision_score, roc_auc_score
     errors, score = np.asarray(errors, dtype=bool), np.asarray(score)
     support = {"count": len(errors), "errors": int(errors.sum()),
@@ -75,6 +90,7 @@ def error_ranking(errors, score):
 
 
 def average_precision(data, probability, iou_threshold):
+    """Compute 101-point interpolated AP, counting every present pair in the recall denominator."""
     positives = int(data["label"].sum())
     if not positives:
         return None
@@ -91,6 +107,7 @@ def average_precision(data, probability, iou_threshold):
 
 
 def evaluate(data, probability, uncertainty=None, *, threshold=0.5, box_scores=True):
+    """Score presence probabilities and, when requested, native boxes under a reporting threshold."""
     p, y = np.asarray(probability, dtype=float), data["label"]
     if p.shape != y.shape or not np.isfinite(p).all() or np.any((p < 0) | (p > 1)):
         raise ValueError("invalid model probabilities")
@@ -144,6 +161,7 @@ def evaluate(data, probability, uncertainty=None, *, threshold=0.5, box_scores=T
 
 
 def paired_bootstrap(first, second, *, replicates=2000, seed=11):
+    """Resample paired sequence differences with replacement for a percentile interval."""
     if set(first) != set(second) or not first:
         raise ValueError("bootstrap requires identical nonempty sequence membership")
     difference = np.array([first[k] - second[k] for k in sorted(first)])
@@ -165,6 +183,7 @@ def oracle_acceptance(data):
 
 
 def robustness_summary(conditions, corruption_ids):
+    """Give equal weight to supported corruption conditions and report dropout separately."""
     if len(corruption_ids) != 30 or len(set(corruption_ids)) != 30 or "clean" not in conditions:
         raise ValueError("require clean and exactly 30 distinct corruption conditions")
     if any(c not in conditions for c in corruption_ids):

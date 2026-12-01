@@ -58,9 +58,10 @@ resources/EDTC/yolov5/data/*
 resources/EDTC/yolov5/data/hyps/*
 !resources/EDTC/yolov5/data/hyps/hyp.scratch-low.yaml
 
-# Private experiment planning (local working document)
+# Private project notes and experiment documentation
+/docs/
 /experiments/OVERVIEW.md
-/docs/PRESENTATION_PROGRESS.md
+/experiments/protocol/CHANGELOG.md
 
 # Generated thesis artifacts
 # The thesis manuscript is private and remains local only.

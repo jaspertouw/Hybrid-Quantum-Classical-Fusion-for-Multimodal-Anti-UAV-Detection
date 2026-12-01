@@ -12,13 +12,18 @@ from torch.nn import functional as F
 from .metrics import sequence_scores
 
 
+CNOT_RING = ((0, 1), (1, 2), (2, 3), (3, 0))
+
+
 def evidential_output(evidence):
+    """Project binary Dirichlet evidence to UAV probability and uncertainty mass."""
     alpha = evidence + 1
     strength = alpha.sum(dim=-1)
     return alpha[:, 0] / strength, 2 / strength
 
 
 def evidential_loss(evidence, target, epoch, kind="cross_entropy"):
+    """Combine the expected classification loss with an annealed Dirichlet penalty."""
     alpha = evidence + 1
     strength = alpha.sum(dim=1, keepdim=True)
     y = torch.stack((target, 1 - target), dim=1)
@@ -36,6 +41,7 @@ def evidential_loss(evidence, target, epoch, kind="cross_entropy"):
 
 
 def rotation(axis, angle):
+    """Build a batch of complex single-qubit rotation matrices from angles in radians."""
     c, s = torch.cos(angle / 2), torch.sin(angle / 2)
     z = torch.zeros_like(c)
     if axis == "y":
@@ -50,11 +56,13 @@ def rotation(axis, angle):
 
 
 def apply_gate(state, matrix, qubit):
+    """Apply a local gate to a batch of four-qubit states with qubit zero most significant."""
     shaped = state.reshape(len(state), 2 ** qubit, 2, 2 ** (3 - qubit))
     return torch.einsum("boi,blir->blor", matrix.expand(len(state), -1, -1), shaped).reshape(-1, 16)
 
 
 class NeuralFusion(nn.Module):
+    """Presence model with a belief gate, an MLP or a simulated four-qubit circuit."""
     def __init__(self, kind, *, widths=(16,), depth=2, layout="ring", reupload=True):
         super().__init__()
         self.config = {"kind": kind, "widths": list(widths), "depth": depth,
@@ -77,7 +85,7 @@ class NeuralFusion(nn.Module):
             self.head = nn.Linear(4, 2)
             bits = torch.arange(16)
             self.register_buffer("z_signs", torch.stack([1 - 2 * ((bits >> (3 - q)) & 1) for q in range(4)]).double())
-            for control, target in ((0, 1), (1, 2), (2, 3), (3, 0)):
+            for control, target in CNOT_RING:
                 permutation = bits ^ ((((bits >> (3 - control)) & 1)) << (3 - target))
                 self.register_buffer(f"cnot_{control}_{target}", permutation)
         else:
@@ -89,6 +97,7 @@ class NeuralFusion(nn.Module):
                 nn.init.zeros_(layer.bias)
 
     def quantum_features(self, x):
+        """Encode RGB/thermal feature pairs and return four exact Pauli-Z expectations per row."""
         state = torch.zeros((len(x), 16), dtype=torch.complex128, device=x.device)
         state[:, 0] = 1
         for block in range(self.config["depth"]):
@@ -100,13 +109,14 @@ class NeuralFusion(nn.Module):
                 for axis, angle in zip(("x", "z", "y"), self.angles[block, q]):
                     state = apply_gate(state, rotation(axis, angle.reshape(1)), q)
             if self.config["layout"] != "none":
-                edges = [(0, 1), (1, 2), (2, 3)] + ([(3, 0)] if self.config["layout"] == "ring" else [])
+                edges = CNOT_RING if self.config["layout"] == "ring" else CNOT_RING[:-1]
                 for control, target in edges:
                     state = state[:, getattr(self, f"cnot_{control}_{target}")]
         probabilities = state.abs() ** 2
         return probabilities @ self.z_signs.T
 
     def forward(self, x):
+        """Return UAV probability, uncertainty mass and optional class evidence."""
         if self.kind == "gate":
             br = torch.stack((x[:, 0], (1 - x[:, 0] - x[:, 1]).clamp(min=0)), dim=1)
             bt = torch.stack((x[:, 4], (1 - x[:, 4] - x[:, 5]).clamp(min=0)), dim=1)
@@ -120,6 +130,7 @@ class NeuralFusion(nn.Module):
         return p, u, evidence
 
     def predict(self, x, batch_size=1024):
+        """Evaluate presence and uncertainty in CPU batches."""
         self.eval()
         probabilities, uncertainty = [], []
         with torch.no_grad():
@@ -142,6 +153,7 @@ class NeuralFusion(nn.Module):
 
 def train_neural(model, x, labels, validation_x, validation_data, *, epochs=100, patience=10,
                  learning_rate=0.001, seed=11, loss_kind="cross_entropy"):
+    """Fit a presence model and restore the best validation EDTC checkpoint, using Brier to break ties."""
     if epochs < 1 or patience < 1 or learning_rate <= 0 or not len(x) or len(labels) != len(x):
         raise ValueError("invalid training limits or support")
     optimizer = torch.optim.Adam(model.parameters(), lr=learning_rate)

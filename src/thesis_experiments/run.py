@@ -17,6 +17,7 @@ RUN_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 
 @dataclass(frozen=True)
 class RunLayout:
+    """Paths and completion records for one run within a protocol version."""
     config: ExperimentConfig
     run_id: str
 
@@ -46,6 +47,7 @@ class RunLayout:
         return self.root / self.config.artifact_layout[kind]
 
     def initialize(self, inputs: Iterable[Path] = ()) -> None:
+        """Create the run directory and record its input provenance and partial state."""
         if self.completion_path.exists():
             raise RuntimeError(f"completed run is immutable: {self.root}")
         self.root.mkdir(parents=True, exist_ok=True)
@@ -58,6 +60,7 @@ class RunLayout:
         )
 
     def mark_complete(self, required_outputs: Iterable[Path]) -> None:
+        """Publish a completion marker after hashing every required nonempty output."""
         if self.completion_path.exists():
             raise RuntimeError(f"run already completed: {self.root}")
         if not self.provenance_path.is_file() or not self.partial_path.is_file():

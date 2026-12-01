@@ -150,3 +150,54 @@ def test_prescribed_loss_selection_requires_both_models_and_finite_losses():
         choose_loss(results)
     results["vqc"]["squared_error"] = {"reference_edtc": 0.8, "brier": 0.01}
     assert choose_loss(results) == "squared_error"
+
+
+def test_selector_training_uses_distinct_native_overlaps_only():
+    pytest.importorskip("torch")
+    from scripts.successor.run_box_selection_pilot import selector_training_data
+
+    rows = [row(i) for i in range(1, 6)]
+    rows[0]["thermal"]["candidate"]["box_xywh_native"] = [20, 0, 10, 10]
+    # The thermal image has different native coordinates. Its box is a perfect match.
+    rows[1]["ground_truth"]["thermal"]["box_xywh"] = [40, 0, 10, 10]
+    rows[1]["thermal"]["candidate"]["box_xywh_native"] = [40, 0, 10, 10]
+    rows[1]["rgb"]["candidate"]["box_xywh_native"] = [20, 0, 10, 10]
+    rows[3]["thermal"]["candidate"] = None
+    rows[4]["rgb"]["candidate"] = rows[4]["thermal"]["candidate"] = None
+
+    fitted = fit_features(rows)
+    inputs, labels, support = selector_training_data(rows, fitted)
+    assert support["pairs"] == 5
+    assert support["eligible_pairs"] == 2
+    np.testing.assert_array_equal(labels, [True, False])
+    np.testing.assert_array_equal(inputs, transform_features(rows[:2], fitted)[1])
+
+
+def test_selector_gates_at_half_and_resolves_preferences_in_native_box_space():
+    pytest.importorskip("torch")
+    from src.thesis_experiments.box_selection import score_condition
+
+    rows = [row(i) for i in range(1, 7)]
+    for item in rows:
+        item["thermal"]["candidate"]["box_xywh_native"] = [20, 0, 10, 10]
+    rows[1]["rgb"]["candidate"]["spatial_uncertainty_corrected"] = 0
+    rows[3]["thermal"]["candidate"] = None
+    rows[4]["rgb"]["candidate"] = rows[4]["thermal"]["candidate"] = None
+
+    class Presence:
+        def predict(self, inputs):
+            return np.array([0.9, 0.9, 0.5, 0.9, 0.9, 0.9]), None
+
+    class Selector:
+        def predict_proba(self, inputs):
+            # Two tied preferences exercise both outcomes of the spatial fallback.
+            assert len(inputs) == 3
+            rgb = np.array([0.5, 0.5, 1.0])
+            return np.column_stack((1 - rgb, rgb))
+
+    result, _, _ = score_condition(rows, fit_features(rows), Presence(), 0.5, {"fit": Selector()})
+    assert result["reported"] == 4
+    assert result["reported_with_two_candidates"] == 3
+    assert result["methods"]["spatial_rule"]["reported_present_mean_iou"] == 0.5
+    assert result["methods"]["fit"]["reported_present_mean_iou"] == 0.75
+    assert result["methods"]["fit"]["improved_boxes"] == 1

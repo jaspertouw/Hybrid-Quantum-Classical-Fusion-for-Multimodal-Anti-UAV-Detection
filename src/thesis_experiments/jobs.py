@@ -51,6 +51,7 @@ def memory_mib():
 
 
 def create_plan(root, mode, loss="squared_error", selection_record=None, grid_record=None):
+    """Bind cases, inputs, software and protocol hashes before dispatching development jobs."""
     root = Path(root)
     if mode not in ("rehearsal", "benchmark", "grid", "seeds", "ablations") or loss not in ("cross_entropy", "squared_error"):
         raise ValueError("invalid development plan mode/loss")
@@ -140,6 +141,7 @@ def create_plan(root, mode, loss="squared_error", selection_record=None, grid_re
 
 
 def load_plan(root):
+    """Reject modified plans and source drift before a worker consumes any input."""
     result = json.loads((Path(root) / "PLAN.json").read_text())
     body = result["plan"]
     if digest(body) != result["plan_id"] or body["source_sha256"] != sources():
@@ -165,6 +167,7 @@ def case_at(plan, index):
 
 @contextmanager
 def task_lock(path, plan_id):
+    """Reserve a task directory for one worker and record the process and plan that own it."""
     path = Path(path)
     try:
         path.mkdir()
@@ -181,6 +184,7 @@ def task_lock(path, plan_id):
 
 
 def verify_files(root, marker):
+    """Verify that every file listed in a completion manifest matches its recorded digest."""
     root = Path(root).resolve()
     for relative, expected in marker["files"].items():
         path = (root / relative).resolve()
@@ -223,6 +227,7 @@ def unlock_inactive(path, plan_id):
 
 
 def prepare(root, cache_root=None):
+    """Freeze training features and aligned validation arrays for reuse by every case."""
     root = Path(root)
     plan = load_plan(root)
     destination = root / "caches/prepared"
@@ -293,6 +298,7 @@ def hashlib_membership(names):
 
 
 def inputs(root, plan):
+    """Read the verified arrays and reconstruct the evaluator's per-frame fields."""
     folder = Path(root) / "caches/prepared"
     marker = json.loads((folder / "COMPLETED.json").read_text())
     if marker["plan_id"] != plan["plan_id"]:
@@ -307,6 +313,7 @@ def inputs(root, plan):
 
 
 def completed_case(root, index):
+    """Verify a completed fit against the plan, prepared inputs and output hashes."""
     root = Path(root)
     plan = load_plan(root)
     case = case_at(plan, index)
@@ -324,6 +331,7 @@ def completed_case(root, index):
 
 
 def run_case(root, index, fail_after_checkpoint=False):
+    """Fit or reuse one indexed model, recording each retry as a separate attempt."""
     root = Path(root)
     plan = load_plan(root)
     case = case_at(plan, index)
@@ -386,6 +394,7 @@ def run_case(root, index, fail_after_checkpoint=False):
 
 
 def aggregate(root):
+    """Collect verified cases and compute the summaries specified for this development stage."""
     root = Path(root)
     plan = load_plan(root)
     with task_lock(root / ".aggregate.lock", plan["plan_id"]):

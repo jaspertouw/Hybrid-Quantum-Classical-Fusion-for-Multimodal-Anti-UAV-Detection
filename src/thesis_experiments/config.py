@@ -22,6 +22,7 @@ def _resolve(root: Path, value: str) -> Path:
 
 @dataclass(frozen=True)
 class ExperimentConfig:
+    """Resolved data, checkpoint and artifact locations for one versioned protocol."""
     source_path: Path
     repository_root: Path
     runtime_config_version: int
@@ -66,6 +67,7 @@ def load_experiment_config(
     output_root: Optional[Path] = None,
     root: Optional[Path] = None,
 ) -> ExperimentConfig:
+    """Resolve repository-relative defaults and validate artifact directories and overrides."""
     repo = (root or repository_root()).resolve()
     source = config_path.expanduser()
     if not source.is_absolute():

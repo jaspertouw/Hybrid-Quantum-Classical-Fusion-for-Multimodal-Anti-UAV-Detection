@@ -25,6 +25,7 @@ TAGS = ("LI", "OC", "FM", "TC")
 
 
 def support_diagnostics(signals, mask):
+    """Summarize disagreement signals on the selected frame population."""
     result = {"rows": int(mask.sum())}
     for name, values in signals.items():
         x = values[mask]
@@ -35,6 +36,7 @@ def support_diagnostics(signals, mask):
 
 
 def describe_fit(model):
+    """Record architecture-specific size and circuit counts for a frozen presence model."""
     if model.kind == "svm":
         return {"support_vectors": int(model.estimator[-1].support_.size)}
     if model.kind == "forest":
@@ -51,6 +53,7 @@ def describe_fit(model):
 
 
 def latency(predict):
+    """Measure mean batch latency over 20 repetitions following three warm-up batches."""
     for _ in range(3):
         predict(128)
     before = time.perf_counter()

@@ -33,6 +33,7 @@ from src.thesis_experiments.run import RunLayout
 
 
 def read_cache(path, split, protocol):
+    """Verify sequence membership for the requested development split before fitting or scoring."""
     rows = list(iter_cache(path))
     sequences = sorted({r["sequence"] for r in rows})
     membership = hashlib.sha256("".join(s + "\n" for s in sequences).encode()).hexdigest()

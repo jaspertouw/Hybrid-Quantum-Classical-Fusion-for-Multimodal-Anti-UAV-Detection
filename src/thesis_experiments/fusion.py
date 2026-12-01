@@ -5,6 +5,7 @@ import numpy as np
 
 
 def sensor_opinions(rows, sensor):
+    """Read class beliefs and semantic uncertainty, using a vacuous opinion for a missing sensor."""
     belief, uncertainty = [], []
     for row in rows:
         value = row[sensor]["candidate"]
@@ -14,6 +15,7 @@ def sensor_opinions(rows, sensor):
 
 
 def abf(br, ur, bt, ut):
+    """Average two subjective opinions and handle the limit of vanishing uncertainty."""
     denom = ur + ut
     small = denom < 1e-8
     b = (br * ut[:, None] + bt * ur[:, None]) / np.maximum(denom[:, None], 1e-8)
@@ -23,6 +25,7 @@ def abf(br, ur, bt, ut):
 
 
 def predict_reference(rows, method, *, prevalence=None, exponent=1.):
+    """Return the reference presence probability and its uncertainty when available."""
     br, ur = sensor_opinions(rows, "rgb")
     bt, ut = sensor_opinions(rows, "thermal")
     if method in ("rgb", "thermal"):
@@ -49,6 +52,7 @@ def predict_reference(rows, method, *, prevalence=None, exponent=1.):
 
 
 def disagreement(rows):
+    """Compute belief difference, two conflict measures and missing-sensor indicators per frame."""
     br, ur = sensor_opinions(rows, "rgb")
     bt, ut = sensor_opinions(rows, "thermal")
     pr, pt = br + ur[:, None] / 2, bt + ut[:, None] / 2

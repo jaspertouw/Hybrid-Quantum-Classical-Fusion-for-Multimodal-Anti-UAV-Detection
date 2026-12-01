@@ -1,0 +1,25 @@
+#!/bin/bash
+#SBATCH --account=gisr139746
+#SBATCH --partition=rome
+#SBATCH --job-name=box_selection_full
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=8G
+#SBATCH --time=01:00:00
+set -euo pipefail
+
+readonly stage="${1:?Pass preflight, worker, or aggregate}"
+readonly bundle="${2:?Pass the extracted bundle directory}"
+readonly cache="${3:?Pass the full validation cache directory}"
+readonly output="${4:?Pass the run output directory}"
+readonly python=/projects/prjs2348/mm-uav-threat-detection/environments/thesis-fusion-cpu-v1/bin/python
+module purge
+module load 2024 Miniconda3/24.7.1-0
+export OMP_NUM_THREADS=2
+export PYTHONDONTWRITEBYTECODE=1
+args=()
+if [[ "$stage" == worker ]]; then
+  args=(--index "${SLURM_ARRAY_TASK_ID:?Missing condition index}")
+fi
+srun "$python" -u "$bundle/scripts/successor/score_box_selection_full.py" "$stage" \
+  --cache "$cache" --output "$output" "${args[@]}"

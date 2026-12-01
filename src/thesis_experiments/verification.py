@@ -20,6 +20,7 @@ CLEAN = {"id": "clean", "sensor": None, "corruption": "clean", "severity": None}
 
 
 def synthetic_cache(root, split, sequences):
+    """Build deterministic paired examples with missing detections for end-to-end checks."""
     frames = defaultdict(list)
     for sequence in sequences:
         for number in range(1, 31):
@@ -55,6 +56,7 @@ def synthetic_cache(root, split, sequences):
 
 
 def synthetic_run(root, seed=11):
+    """Exercise cache reading, model fitting, scoring and model persistence on synthetic data."""
     root = Path(root)
     synthetic_cache(root / "train", "train", [f"fit{i}" for i in range(6)])
     synthetic_cache(root / "val", "val", [f"heldout{i}" for i in range(3)])
@@ -134,6 +136,7 @@ def dense_quantum_reference(x, angles, layout="ring", reupload=True):
 
 
 def verify_quantum_reference():
+    """Compare the Torch circuit with independent dense-matrix predictions."""
     rng = np.random.default_rng(11)
     errors = []
     for depth in (1, 2, 4):

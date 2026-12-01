@@ -19,6 +19,7 @@ from src.thesis_experiments.provenance import sha256_file
 
 
 def load_verified_condition(release_dir, release_hash, caches, condition):
+    """Bind the requested cache and feature transform to the frozen held-out release."""
     release_dir = release_dir.resolve()
     release = json.loads(checked(release_dir / "release.json", release_hash).read_text())
     if release["status"] != "frozen_for_heldout":
@@ -64,6 +65,7 @@ def load_verified_condition(release_dir, release_hash, caches, condition):
 
 
 def score(release_dir, release_hash, caches, condition, output):
+    """Evaluate the frozen presence models and references on one verified condition."""
     if output.exists():
         raise FileExistsError(output)
     manifest, rows, features, prevalence, grid, provenance = load_verified_condition(

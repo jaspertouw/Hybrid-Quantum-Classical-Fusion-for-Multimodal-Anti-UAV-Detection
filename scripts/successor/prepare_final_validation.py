@@ -23,6 +23,7 @@ from src.thesis_experiments.provenance import sha256_file
 
 
 def fit_gate(run, output):
+    """Fit the presence gate for each seed and verify predictions after checkpoint reload."""
     plan = verified_run(run)
     arrays, data, prepared_id = inputs(run, plan)
     torch.set_num_threads(2)
@@ -57,6 +58,7 @@ def fit_gate(run, output):
 
 
 def disagreement_cutoff(cache, output):
+    """Estimate the weighted upper-decile cutoff over verified validation corruptions."""
     condition_ids()
     verified_path = cache / "FULL_VALIDATION_VERIFIED.json"
     verified = json.loads(verified_path.read_text())

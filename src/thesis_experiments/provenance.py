@@ -41,6 +41,7 @@ def _git(repo: Path, *arguments: str) -> Optional[str]:
 
 
 def collect_provenance(config: ExperimentConfig, inputs: Iterable[Path] = ()) -> dict:
+    """Record file identities, repository state and runtime configuration for a run."""
     input_records = []
     for path in inputs:
         resolved = path.expanduser().resolve()

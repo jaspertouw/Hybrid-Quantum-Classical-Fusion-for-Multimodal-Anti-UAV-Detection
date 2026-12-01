@@ -28,7 +28,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import math
 import sys
@@ -45,38 +44,10 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from resources.EDTC.lib.utils.eval_metrics import compute_auroc, iou_xywh
+from src.sequence_logs import load_labels, load_predictions, load_seq_log
 
 U_COLS     = ("u_fused", "u")
 SIGMA_COLS = ("sigma2_best", "sigma2")
-
-
-# ---------------------------------------------------------------------------
-# Loading
-# ---------------------------------------------------------------------------
-
-def load_seq_log(csv_path: Path):
-    with open(csv_path, newline="") as f:
-        return list(csv.DictReader(f))
-
-
-def load_predictions(txt_path: Path):
-    preds = []
-    with open(txt_path) as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                preds.append([0.0, 0.0, 0.0, 0.0]); continue
-            parts = line.replace("\t", ",").split(",")
-            preds.append([float(p) for p in parts[:4]])
-    return preds
-
-
-def load_labels(seq_dir: Path):
-    with open(seq_dir / "IR_label.json") as f:
-        ir = json.load(f)
-    with open(seq_dir / "visible_label.json") as f:
-        rgb = json.load(f)
-    return ir["exist"], ir["gt_rect"], rgb["exist"], rgb["gt_rect"]
 
 
 def _detect_cols(rows):
@@ -104,6 +75,7 @@ def _f(v):
 
 def build_records(results_dir: Path, dataset_root: Path, modality: str,
                   conditioned: bool):
+    """Align detector-only predictions and native annotations with each frame's uncertainty signals."""
     records = []
     n_present = n_excl_nobuav = n_excl_bg = 0
 

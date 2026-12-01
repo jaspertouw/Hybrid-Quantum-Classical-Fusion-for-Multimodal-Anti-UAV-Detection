@@ -7,10 +7,12 @@ import numpy as np
 
 
 class ClassicalModel:
+    """Presence reference using a random forest or a sequence-calibrated RBF-SVM."""
     def __init__(self, kind, *, seed=11, **settings):
         self.kind, self.seed, self.settings = kind, seed, settings
 
     def fit(self, x, y, groups):
+        """Fit on raw features, estimating SVM calibration from disjoint sequence folds."""
         from sklearn.ensemble import RandomForestClassifier
         from sklearn.linear_model import LogisticRegression
         from sklearn.model_selection import StratifiedGroupKFold
@@ -45,6 +47,7 @@ class ClassicalModel:
         return self
 
     def predict(self, x):
+        """Return UAV probabilities for the shared presence evaluator."""
         if self.kind == "svm":
             probability = self.calibrator.predict_proba(self.estimator.decision_function(x)[:, None])[:, 1]
         else:

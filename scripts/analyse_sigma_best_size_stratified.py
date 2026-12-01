@@ -50,7 +50,6 @@ Usage (on Snellius):
 from __future__ import annotations
 
 import argparse
-import csv
 import glob
 import json
 import math
@@ -70,7 +69,8 @@ if str(_REPO_ROOT) not in sys.path:
 
 import cv2  # noqa: E402
 
-from resources.EDTC.lib.utils.eval_metrics import compute_auroc, iou_xywh  # noqa: E402
+from resources.EDTC.lib.utils.eval_metrics import compute_auroc, iou_xywh
+from src.sequence_logs import load_labels, load_predictions, load_seq_log  # noqa: E402
 
 CONFIGS = [
     {"key": "ir",  "label": "IR",  "modality": "ir"},
@@ -89,36 +89,6 @@ def folder_for(base: Path, modality: str, seed: int) -> Path:
     The bare folder is a LEGACY mean-aggregated run — never use it here."""
     suffix = "_peak" if seed == 0 else f"_seed{seed}"
     return base / f"val_results_detector_only_{modality}{suffix}"
-
-
-# ---------------------------------------------------------------------------
-# Loading (mirrors analyse_sigma_best_ir_vs_rgb_conditioned.py)
-# ---------------------------------------------------------------------------
-
-def load_seq_log(csv_path: Path):
-    with open(csv_path, newline="") as f:
-        return list(csv.DictReader(f))
-
-
-def load_predictions(txt_path: Path):
-    preds = []
-    with open(txt_path) as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                preds.append([0.0, 0.0, 0.0, 0.0])
-                continue
-            parts = line.replace("\t", ",").split(",")
-            preds.append([float(p) for p in parts[:4]])
-    return preds
-
-
-def load_labels(seq_dir: Path):
-    with open(seq_dir / "IR_label.json") as f:
-        ir = json.load(f)
-    with open(seq_dir / "visible_label.json") as f:
-        rgb = json.load(f)
-    return ir["exist"], ir["gt_rect"], rgb["exist"], rgb["gt_rect"]
 
 
 def _f(v):
@@ -233,6 +203,7 @@ def build_records(base, dataset_root, modality, seeds, area_override):
 # ---------------------------------------------------------------------------
 
 def overlap_coefficient(succ_log, fail_log, bins=N_BINS_HIST):
+    """Estimate overlap of the two log-uncertainty distributions with common histogram bins."""
     if succ_log.size == 0 or fail_log.size == 0:
         return float("nan")
     allv = np.concatenate([succ_log, fail_log])
@@ -248,6 +219,7 @@ def overlap_coefficient(succ_log, fail_log, bins=N_BINS_HIST):
 
 
 def auroc_failure(sigma, failure):
+    """Return a failure-ranking AUROC when both outcomes are represented."""
     if sigma.size == 0 or len(np.unique(failure)) < 2:
         return float("nan")
     return float(compute_auroc(sigma, failure))
@@ -277,6 +249,7 @@ def bin_stats(sigma, iou, success_iou):
 
 
 def stratify_config(records, success_iou):
+    """Split detections into modality-specific size tertiles before comparing localization outcomes."""
     sigma = np.array([r["sigma2"] for r in records], float)
     iou = np.array([r["iou"] for r in records], float)
     size = np.array([r["norm_size"] for r in records], float)

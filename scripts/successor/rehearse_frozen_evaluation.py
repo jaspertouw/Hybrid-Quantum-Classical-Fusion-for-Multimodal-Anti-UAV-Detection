@@ -25,6 +25,7 @@ from src.thesis_experiments.provenance import sha256_file
 
 
 def checked(path, expected_hash):
+    """Return the artifact path only after its content matches the release manifest."""
     if sha256_file(path) != expected_hash:
         raise ValueError(f"Artifact hash mismatch: {path}")
     return path
@@ -37,6 +38,7 @@ def on_threshold_grid(threshold, allowed_thresholds):
 
 
 def load_fit(entry, artifact_root, allowed_thresholds):
+    """Check checkpoint identity, threshold and architecture before restoring a presence model."""
     path = (artifact_root / entry["path"]).resolve()
     if not path.is_relative_to(artifact_root):
         raise ValueError("Checkpoint path outside artifact root")
@@ -56,6 +58,7 @@ def load_fit(entry, artifact_root, allowed_thresholds):
 
 def evaluate_frozen_models(manifest, rows, features, prevalence, artifact_root, allowed_thresholds,
                            *, heldout=False):
+    """Use each saved model's feature scale and cutoff to score a common set of frames."""
     raw, normalized, clipping = transform_features(rows, features, heldout=heldout)
     data = evaluation_data(rows, heldout=heldout)
     results = {}

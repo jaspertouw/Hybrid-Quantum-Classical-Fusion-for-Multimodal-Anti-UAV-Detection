@@ -26,6 +26,7 @@ CONDITIONS = ("clean", "rgb_gaussian_noise_s3", "thermal_gaussian_noise_s3")
 
 
 def sample(rows, cap):
+    """Allocate the capped noise-study sample proportionally across sequences."""
     groups = defaultdict(list)
     for row in rows:
         groups[row["sequence"]].append(row)

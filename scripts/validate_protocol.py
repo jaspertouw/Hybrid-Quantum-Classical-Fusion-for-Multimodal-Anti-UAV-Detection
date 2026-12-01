@@ -13,6 +13,7 @@ DEFAULT_PROTOCOL = Path("experiments/protocol/v1.json")
 
 
 def load_protocol(path: Path) -> dict:
+    """Verify the defining settings of the versioned presence-fusion protocol."""
     with path.open(encoding="utf-8") as handle:
         protocol = json.load(handle)
     if protocol["protocol"]["status"] != "frozen":
@@ -37,12 +38,14 @@ def load_protocol(path: Path) -> dict:
 
 
 def canonical_membership(split_dir: Path) -> tuple[int, str]:
+    """Hash the newline-delimited sequence names in sorted order for split verification."""
     names = sorted(path.name for path in split_dir.iterdir() if path.is_dir())
     digest = hashlib.sha256("".join(name + "\n" for name in names).encode("utf-8")).hexdigest()
     return len(names), digest
 
 
 def validate_dataset(protocol: dict, dataset_root: Path) -> None:
+    """Check the count and sequence membership of each official split."""
     counts = protocol["dataset"]["expected_sequence_counts"]
     hashes = protocol["dataset"]["membership_sha256"]
     for split in ("train", "val", "test"):
