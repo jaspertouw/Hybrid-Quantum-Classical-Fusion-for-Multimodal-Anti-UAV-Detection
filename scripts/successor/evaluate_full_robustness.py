@@ -10,7 +10,7 @@ import torch
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from src.thesis_experiments.jobs import verify_files, task_lock
-from src.thesis_experiments.detector_cache import digest, immutable_json, iter_cache, sensor_record
+from src.thesis_experiments.detector_cache import digest, iter_cache, sensor_record
 from src.thesis_experiments.features import transform_features
 from src.thesis_experiments.metrics import evaluation_data,evaluate,select_threshold,robustness_summary
 from src.thesis_experiments.fusion import predict_reference,disagreement

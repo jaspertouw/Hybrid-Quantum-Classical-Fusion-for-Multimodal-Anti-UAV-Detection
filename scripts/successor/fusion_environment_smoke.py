@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Short, synthetic-only environment and simulator verification; no dataset reads."""
 import argparse
-import json
 from pathlib import Path
 import platform
 import sys

@@ -9,7 +9,6 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-import numpy as np
 import torch
 from torch.func import functional_call, jacrev, vmap
 

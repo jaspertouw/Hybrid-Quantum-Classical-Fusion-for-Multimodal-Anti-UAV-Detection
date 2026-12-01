@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Export a small set of frozen box-selector circuits for Quantum Inspire."""
+"""Export frozen box-selector circuits for logical simulation and Tuna-17."""
 
 import argparse
 import math
@@ -22,17 +22,14 @@ from src.thesis_experiments.neural_fusion import CNOT_RING, NeuralFusion
 from src.thesis_experiments.provenance import sha256_file
 
 
-TUNA_CENTER = 2
-TUNA_MAPPING = (2, 0, 1, 3)
 TUNA17_MAPPING = (0, 1, 4, 2)
-LAYOUTS = {"logical": (4, (0, 1, 2, 3)), "tuna5": (5, TUNA_MAPPING), "tuna17": (17, TUNA17_MAPPING)}
+LAYOUTS = {"logical": (4, (0, 1, 2, 3)), "tuna17": (17, TUNA17_MAPPING)}
 
 
 def cqasm(features, angles, *, target):
     """Encode both modalities and emit the trained ring using the target's physical wire order."""
     register_size, mapping = LAYOUTS[target]
-    bit_count = 17 if target == "tuna17" else 4
-    lines = ["version 3.0", f"qubit[{register_size}] q", f"bit[{bit_count}] b", f"init q[0:{register_size - 1}]"]
+    lines = ["version 3.0", f"qubit[{register_size}] q", f"bit[{register_size}] b", f"init q[0:{register_size - 1}]"]
     for block in angles:
         for qubit, physical in enumerate(mapping):
             lines.append(f"Ry({math.pi / 4 + math.pi / 2 * features[qubit]:.17f}) q[{physical}]")
@@ -41,14 +38,7 @@ def cqasm(features, angles, *, target):
             for axis, angle in zip(("x", "z", "y"), parameters):
                 lines.append(f"R{axis}({angle:.17f}) q[{physical}]")
         for control, logical_target in CNOT_RING:
-            source, destination = mapping[control], mapping[logical_target]
-            if target == "tuna5" and TUNA_CENTER not in (source, destination):
-                # Move the control to the center and restore the logical layout after the gate.
-                lines.extend((f"SWAP q[{source}], q[{TUNA_CENTER}]",
-                              f"CNOT q[{TUNA_CENTER}], q[{destination}]",
-                              f"SWAP q[{source}], q[{TUNA_CENTER}]"))
-            else:
-                lines.append(f"CNOT q[{source}], q[{destination}]")
+            lines.append(f"CNOT q[{mapping[control]}], q[{mapping[logical_target]}]")
     indices = "0,1,2,4" if target == "tuna17" else "0:3"
     lines.append(f"b[{indices}] = measure q[{indices}]")
     return "\n".join(lines) + "\n"
@@ -95,10 +85,9 @@ def export(cache, frozen, output):
     atomic_write_json(output / "reference.json", {
         "checkpoint_sha256": sha256_file(source), "seed": 11,
         "sample_policy": "Clean validation, two accepted examples per predicted sensor, near and far from the switch threshold",
-        "proposed_shots_per_input": 4096, "logical_to_tuna5": TUNA_MAPPING,
-        "tuna5_mapping_note": "The five-qubit register matches the chip; q4 is unused. Verify backend mapping before execution.",
+        "proposed_shots_per_input": 4096,
         "tuna17_mapping_note": "The ring follows physical couplers Q0-Q1-Q4-Q2-Q0; extract bits in that order.",
-        "bitstring_order": "Physical qubit order, with b0 on the right. Tuna-17 uses 17 bits; other exports use four.",
+        "bitstring_order": "Physical qubit order, with b0 on the right. Tuna-17 uses 17 bits and logical simulation uses four.",
         "logical_readout_order": {name: mapping for name, (_, mapping) in LAYOUTS.items()},
         "readout_weights_q0_to_q3": selector.head.weight[0].tolist(),
         "readout_bias": selector.head.bias.item(), "examples": examples,
