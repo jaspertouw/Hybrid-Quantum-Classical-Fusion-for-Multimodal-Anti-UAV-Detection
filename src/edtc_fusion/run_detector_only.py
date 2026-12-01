@@ -13,9 +13,9 @@ the Anti-UAV RGB-T validation split and reports EDTC Acc.  Modes:
 
 Suppression gate (dbf/abf/naive/gated): emit the DMS box iff
     b_fused[UAV] > b_fused[bg]  AND  u_fused < theta_cls.
-The DMS box, dms_winner, b_uav, b_bg and u_fused are logged for EVERY frame
-(pre-gate), so the theta_cls threshold can be swept offline (exactly) over the
-logged values via scripts/calibrate_detonly_threshold.py.
+The runner logs the DMS box, dms_winner, b_uav, b_bg and u_fused for each
+frame before applying the reporting threshold. These fields support offline
+threshold sweeps.
 
 Per-frame pipeline (per mode)
 -----------------------------

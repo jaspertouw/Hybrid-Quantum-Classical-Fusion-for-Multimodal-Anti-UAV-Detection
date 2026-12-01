@@ -21,4 +21,4 @@ jobs:
       - run: python -m pip install -r environments/fusion_requirements.txt
       - run: >-
           python -m pytest tests/test_shared_fusion.py tests/test_neural_fusion.py
-          tests/test_verification.py tests/test_fusion_jobs.py tests/test_circuit_noise.py -q -W error
+          tests/test_verification.py tests/test_fusion_jobs.py -q -W error

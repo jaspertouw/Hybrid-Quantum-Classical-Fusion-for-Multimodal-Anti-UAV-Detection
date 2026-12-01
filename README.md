@@ -7,4 +7,6 @@ thermal UAV detectors.
 The experiments are ongoing. Initial training and evaluation runs are complete,
 and results are under review.
 
+Experiment entry points are in [scripts/successor](scripts/successor/).
+
 The project builds on [Suttorp et al.'s multimodal UAV detection code](https://github.com/sharandaa/mm-uav-threat-detection).
