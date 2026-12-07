@@ -36,7 +36,7 @@ MATCHED_EPOCHS = 30
 MATCHED_LEARNING_RATE = 0.01
 
 
-def selector_training_data(rows, features):
+def selector_training_data(rows, features, *, with_groups=False):
     """Sample clean two-box pairs with unequal native IoU. A positive label favours RGB."""
     rgb = evaluation_data(rows, "rgb")
     thermal = evaluation_data(rows, "thermal")
@@ -50,12 +50,16 @@ def selector_training_data(rows, features):
     labels = gap[indices[sample]] > 0
     if np.unique(labels).size != 2:
         raise ValueError("Selector training requires examples favoring each sensor")
-    return inputs, labels, {
+    result = inputs, labels, {
         "pairs": len(rows), "eligible_pairs": len(eligible), "sampled_pairs": len(sample),
         "sampled_sequences": len({row["sequence"] for row in training_rows}),
         "rgb_labels": int(labels.sum()), "thermal_labels": int((~labels).sum()),
         "sample_keys_sha256": digest([row["key"] for row in training_rows]),
     }
+
+    if with_groups:
+        return (*result, np.array([row["sequence"] for row in training_rows]))
+    return result
 
 
 def fit_selectors(inputs, labels):

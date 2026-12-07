@@ -201,3 +201,30 @@ def test_selector_gates_at_half_and_resolves_preferences_in_native_box_space():
     assert result["methods"]["spatial_rule"]["reported_present_mean_iou"] == 0.5
     assert result["methods"]["fit"]["reported_present_mean_iou"] == 0.75
     assert result["methods"]["fit"]["improved_boxes"] == 1
+
+
+def test_gate_free_selector_routing_and_brier():
+    from src.thesis_experiments.selector_evaluation import evaluate as score_boxes
+
+    features = fit_features([row(1), row(2)])
+    rows = [row(i, split="val", present=i != 4) for i in range(1, 7)]
+    rows[0]["rgb"]["candidate"] = rows[0]["thermal"]["candidate"] = None
+    rows[1]["rgb"]["candidate"] = None
+    rows[2]["thermal"]["candidate"] = None
+    rows[4]["thermal"]["candidate"]["box_xywh_native"] = [20, 20, 2, 2]
+    rows[5]["rgb"]["candidate"]["box_xywh_native"] = [20, 20, 2, 2]
+    def predictor(x):
+        assert len(x) == 3
+        return np.array([.8, .5, .25])
+    report, decisions = score_boxes(rows, features, {"example": predictor})
+    assert report["support"]["both"] == [3]
+    assert report["support"]["informative"] == [2]
+    assert report["support"]["false_positives"] == [1]
+    result = report["methods"]["example"]
+    assert result["correct"] == [1]
+    assert result["two_box_iou"] == [1]
+    assert result["squared_error"] == [.3125]
+    assert result["edtc"][0] == pytest.approx(3/6 - .2*(2/5)**.3)
+    assert decisions["rgb_example"].tolist() == [False, False, True, True, False, False]
+    empty, _ = score_boxes(rows[:3], features, {"example": predictor})
+    assert empty["support"]["informative"] == [0]

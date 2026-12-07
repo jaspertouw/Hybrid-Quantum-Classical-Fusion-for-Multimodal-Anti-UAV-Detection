@@ -1,0 +1,26 @@
+#!/bin/bash
+#SBATCH --account=gisr139746
+#SBATCH --partition=rome
+#SBATCH --job-name=box_select
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=10G
+#SBATCH --time=00:45:00
+set -euo pipefail
+umask 077
+bundle="${1:?bundle}"
+stage="${2:?worker or aggregate}"
+module purge
+module load 2024 Miniconda3/24.7.1-0
+python=/projects/prjs2348/mm-uav-threat-detection/environments/thesis-fusion-cpu-v1/bin/python
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+cd "$bundle"
+if [[ "$stage" == aggregate ]]; then
+    exec srun "$python" scripts/successor/summarize_main_selectors.py plan.json run
+fi
+[[ "$stage" == worker ]]
+index="${3:-${SLURM_ARRAY_TASK_ID:?task index}}"
+read -r split condition cache hash rows < <("$python" -c 'import json,sys; t=json.load(open("plan.json"))[int(sys.argv[1])]; print(*(t[k] for k in ("split","condition","cache","hash","rows")))' "$index")
+srun "$python" -u scripts/successor/score_main_selectors.py --cache "$cache" --models models --frozen frozen \
+    --output "run/$split/$condition" --split "$split" --condition "$condition" --cache-hash "$hash"
+"$python" -c 'import json,sys; r=json.load(open(sys.argv[1])); s=r["support"]; assert sum(s["frames"]) == int(sys.argv[2]) == sum(sum(s[k]) for k in ("none","rgb_only","thermal_only","both")); assert len(r["methods"]) == 11' "run/$split/$condition/report.json" "$rows"

@@ -96,8 +96,8 @@ class NeuralFusion(nn.Module):
                 nn.init.xavier_uniform_(layer.weight)
                 nn.init.zeros_(layer.bias)
 
-    def quantum_features(self, x):
-        """Encode RGB/thermal feature pairs and return four exact Pauli-Z expectations per row."""
+    def basis_probabilities(self, x):
+        """Return the joint computational-basis probabilities in logical wire order."""
         state = torch.zeros((len(x), 16), dtype=torch.complex128, device=x.device)
         state[:, 0] = 1
         for block in range(self.config["depth"]):
@@ -112,8 +112,11 @@ class NeuralFusion(nn.Module):
                 edges = CNOT_RING if self.config["layout"] == "ring" else CNOT_RING[:-1]
                 for control, target in edges:
                     state = state[:, getattr(self, f"cnot_{control}_{target}")]
-        probabilities = state.abs() ** 2
-        return probabilities @ self.z_signs.T
+        return state.abs() ** 2
+
+    def quantum_features(self, x):
+        """Encode RGB/thermal feature pairs and return four exact Pauli-Z expectations per row."""
+        return self.basis_probabilities(x) @ self.z_signs.T
 
     def forward(self, x):
         """Return UAV probability, uncertainty mass and optional class evidence."""
