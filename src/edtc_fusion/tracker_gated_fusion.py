@@ -23,7 +23,6 @@ inherited unchanged from EDTCFusionTracker.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 
 import torch
 import torch.nn as nn

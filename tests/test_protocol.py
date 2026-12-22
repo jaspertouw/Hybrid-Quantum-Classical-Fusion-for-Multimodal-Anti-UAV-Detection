@@ -1,7 +1,7 @@
 import json
 from pathlib import Path
 
-from scripts.validate_protocol import canonical_membership, load_protocol, validate_dataset
+from scripts.validate_protocol import canonical_membership, load_protocol
 
 
 PROTOCOL_PATH = Path("experiments/protocol/v1.json")

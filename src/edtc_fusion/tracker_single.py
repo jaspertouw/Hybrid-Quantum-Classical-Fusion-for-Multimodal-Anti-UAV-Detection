@@ -26,13 +26,11 @@ duplication.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 import torch
 
 from src.edtc_fusion.tracker import (
-    _ZERO_UNC,
     _EvidentialSiamCARTracker,
     _read_hp,
     _yolo_run,

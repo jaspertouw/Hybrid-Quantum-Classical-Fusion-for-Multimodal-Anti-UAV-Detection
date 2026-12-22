@@ -1,0 +1,7 @@
+# Exhaustive selector feature subsets
+
+The run depends on the archived `box-selection-tuning-extended-v1` experiment on Snellius. It reuses the fitted full-feature MLP and VQC, the original clean training sample, the train-fitted feature scaler and the 31 validation and 31 test detector caches. It trains the 14 proper nonempty subsets for each family, with seeds 11, 22 and 33. Each group consists of the RGB and thermal values for the same feature type. Omitted values are set to 0.5 after scaling for all stages, preserving the original architectures. Each family uses its original selected settings, including the MLP's 60 epochs and the VQC's 30 epochs.
+
+All 15 subsets per family are scored on validation. The winner at each of sizes one, two and three is selected by the equal-condition mean EDTC over 30 degraded conditions, averaged over the three seeds. Exact ties use the group order in the program. The full-feature scores must reproduce the archived validation scores before the winner list is published. Test scoring verifies the freeze and scores those six winners plus the full model from each family. The summary gives paired bootstrap intervals for full model minus selected subset. Test results are exploratory because this benchmark has previously been examined.
+
+From the uploaded directory, `bash submit_feature_subsets.sh` submits the dependency chain. Results are published in `results/summary.json`, with manifests and individual job IDs alongside. Set `TUNING_TEST_CACHE_ROOT` at submission only if a verified copy of the test caches has moved.

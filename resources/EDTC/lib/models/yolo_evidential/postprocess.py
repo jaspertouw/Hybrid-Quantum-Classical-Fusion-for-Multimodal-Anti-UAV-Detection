@@ -12,7 +12,6 @@ The older matching helpers remain for reproduction checks only.
 
 import torch
 
-from yolov5.utils.general import xywh2xyxy
 
 
 REQUIRED_UNCERTAINTY_KEYS = (
@@ -23,6 +22,13 @@ REQUIRED_UNCERTAINTY_KEYS = (
     "sigma2_norm_corrected",
     "sigma2_norm_inherited",
 )
+
+
+def _xywh_to_xyxy(boxes):
+    """Convert center-format tensor boxes without loading detector training utilities."""
+    center = boxes[:, :2]
+    half_size = boxes[:, 2:4] / 2
+    return torch.cat((center - half_size, center + half_size), dim=1)
 
 
 def _flatten_scale_field(uncertainty_scales, key, batch_index):
@@ -94,7 +100,7 @@ def select_successor_batch(predictions, uncertainty_scales, score_minimum=0.25):
         results.append({
             "anchor_index": anchor_index,
             "box_xywh_input": xywh,
-            "box_xyxy_input": xywh2xyxy(xywh.unsqueeze(0))[0],
+            "box_xyxy_input": _xywh_to_xyxy(xywh.unsqueeze(0))[0],
             "candidate_score": scores[batch_index, anchor_index],
             "objectness": objectness[batch_index, anchor_index],
             "beliefs": beliefs,
@@ -136,7 +142,7 @@ def selected_anchor_index(prediction, selected_detection):
     """Return the pre-NMS anchor index for a one-class selected detection."""
     if selected_detection.numel() == 0:
         raise ValueError("selected detection is empty")
-    boxes = xywh2xyxy(prediction[:, :4])
+    boxes = _xywh_to_xyxy(prediction[:, :4])
     confidence = prediction[:, 4] * prediction[:, 5]
     target_box = selected_detection[:4]
     target_confidence = selected_detection[4]

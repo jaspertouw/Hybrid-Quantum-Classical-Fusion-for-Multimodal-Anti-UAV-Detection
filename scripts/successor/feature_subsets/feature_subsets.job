@@ -1,0 +1,29 @@
+#!/bin/bash
+#SBATCH --account=gisr139746
+#SBATCH --partition=rome
+#SBATCH --job-name=feature_subsets
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=10G
+
+set -euo pipefail
+umask 077
+bundle=$(realpath "${1:?Feature-subset run directory}")
+stage=${2:?Stage}
+project=/projects/prjs2348/mm-uav-threat-detection
+baseline="$project/outputs/box-selection-tuning-extended-v1"
+python="$project/environments/thesis-fusion-cpu-v1/bin/python"
+module purge
+module load 2024 Miniconda3/24.7.1-0
+export PYTHONPATH="$baseline" PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+cd "$bundle"
+
+case "$stage" in
+    fit|val|test)
+        exec srun "$python" -u feature_subsets.py "$bundle" "$stage" "${SLURM_ARRAY_TASK_ID:?}"
+        ;;
+    *)
+        exec srun "$python" -u feature_subsets.py "$bundle" "$stage"
+        ;;
+esac

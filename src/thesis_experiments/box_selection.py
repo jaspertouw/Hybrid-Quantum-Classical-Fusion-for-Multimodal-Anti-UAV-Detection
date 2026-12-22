@@ -16,12 +16,12 @@ MATCHED_BATCH_SIZE = 512
 class NeuralBoxSelector(NeuralFusion):
     """Use the existing circuit or MLP features with a binary sensor-choice readout."""
 
-    def __init__(self, kind):
+    def __init__(self, kind, *, widths=(16,), depth=2, layout="ring", reupload=True):
         if kind not in ("mlp", "vqc"):
             raise ValueError(f"Unknown box selector: {kind}")
         # Initializing the backbone before the selector head preserves the seeded fits.
-        super().__init__(kind, widths=(16,), depth=2, layout="ring", reupload=True)
-        readout = nn.Linear(4 if kind == "vqc" else 16, 1, dtype=torch.float64)
+        super().__init__(kind, widths=widths, depth=depth, layout=layout, reupload=reupload)
+        readout = nn.Linear(4 if kind == "vqc" else widths[-1], 1, dtype=torch.float64)
         nn.init.xavier_uniform_(readout.weight)
         nn.init.zeros_(readout.bias)
         if kind == "vqc":

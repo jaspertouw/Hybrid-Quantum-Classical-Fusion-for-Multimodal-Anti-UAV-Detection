@@ -1,0 +1,28 @@
+#!/bin/bash
+#SBATCH --account=gisr139746
+#SBATCH --partition=rome
+#SBATCH --job-name=followup_visual
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=6G
+#SBATCH --time=00:10:00
+
+set -euo pipefail
+umask 077
+bundle=$(realpath "${1:?Follow-up directory}")
+project=/projects/prjs2348/mm-uav-threat-detection
+baseline="$project/outputs/box-selection-tuning-extended-v1"
+source_root="$project/outputs/full-validation-extraction-v1/source"
+derived=/scratch-shared/jtouw-thesis-test-v1.MXJoce/derived
+module purge
+module load 2024 Miniconda3/24.7.1-0 CUDA/12.6.0
+source "$(conda info --base)/etc/profile.d/conda.sh"
+conda activate "$HOME/.conda/envs/thesis-detector"
+
+for helper in corruptions.py degraded_inputs.py detector_preprocessing.py; do
+    cmp "$baseline/src/thesis_experiments/$helper" "$source_root/src/thesis_experiments/$helper"
+done
+export PYTHONPATH="$source_root:$source_root/resources/EDTC:$source_root/resources/EDTC/yolov5"
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+cd "$source_root"
+exec srun python -u "$bundle/visual_inputs.py" "$bundle" "$derived"

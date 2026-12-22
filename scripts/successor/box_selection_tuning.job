@@ -1,0 +1,35 @@
+#!/bin/bash
+#SBATCH --account=gisr139746
+#SBATCH --partition=rome
+#SBATCH --job-name=selector_tuning
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=10G
+
+set -euo pipefail
+umask 077
+bundle=$(realpath "${1:?Bundle directory}")
+stage=${2:?Stage}
+project=/projects/prjs2348/mm-uav-threat-detection
+python="$project/environments/thesis-fusion-cpu-v1/bin/python"
+module purge
+module load 2024 Miniconda3/24.7.1-0
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+cd "$bundle"
+
+case "$stage" in
+    fit|validation|test)
+        exec srun "$python" -u scripts/successor/box_selection_tuning.py "$bundle" "$stage" "${SLURM_ARRAY_TASK_ID:?}"
+        ;;
+    timings)
+        "$python" scripts/successor/box_selection_tuning.py "$bundle" check-selection
+        cpu=$(awk -F ': *' '/^model name[[:space:]]*:/ { print $2; exit }' /proc/cpuinfo)
+        clean="$project/outputs/caches/v1/clean/val"
+        exec srun "$python" -u scripts/successor/benchmark_box_selectors.py \
+            --plan selected/plan.json --cache "$clean" --frozen selected/frozen --models selected/models \
+            --output timings/selector-cpu.json --machine "$cpu"
+        ;;
+    *)
+        exec srun "$python" -u scripts/successor/box_selection_tuning.py "$bundle" "$stage"
+        ;;
+esac

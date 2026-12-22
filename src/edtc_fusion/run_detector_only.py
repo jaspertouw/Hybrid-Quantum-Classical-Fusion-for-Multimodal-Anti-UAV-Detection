@@ -61,7 +61,6 @@ from src.edtc_fusion.tracker import (
     FusionConfig,
     _yolo_run,
     _dms_with_winner,
-    _ZERO_UNC,
 )
 from src.edtc_fusion.run_edtc_fusion import (
     compute_edtc_acc,

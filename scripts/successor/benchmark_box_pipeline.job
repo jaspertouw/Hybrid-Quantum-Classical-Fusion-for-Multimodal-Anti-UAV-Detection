@@ -1,0 +1,47 @@
+#!/bin/bash
+#SBATCH --account=gisr139746
+#SBATCH --partition=gpu_a100
+#SBATCH --gpus=1
+#SBATCH --job-name=box_latency
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=12G
+#SBATCH --time=00:08:00
+
+set -euo pipefail
+umask 077
+readonly RUN="${1:?Benchmark run directory}"
+readonly PROJECT=/projects/prjs2348/mm-uav-threat-detection
+readonly SOURCE="$PROJECT/outputs/full-validation-extraction-v1/source"
+readonly MAIN="$PROJECT/outputs/box-selection-main-v1"
+readonly FUSION_SITE="$PROJECT/environments/thesis-fusion-cpu-v1/lib/python3.9/site-packages"
+
+module purge
+module load 2024 Miniconda3/24.7.1-0 CUDA/12.6.0
+source "$(conda info --base)/etc/profile.d/conda.sh"
+conda activate "$HOME/.conda/envs/thesis-detector"
+
+# Reuse the fitted selectors' scikit-learn version without modifying either environment.
+mkdir "$RUN/sklearn-overlay"
+ln -s "$FUSION_SITE/sklearn" "$FUSION_SITE/scikit_learn-1.5.2.dist-info" "$RUN/sklearn-overlay/"
+if [[ -d "$FUSION_SITE/scikit_learn.libs" ]]; then
+    ln -s "$FUSION_SITE/scikit_learn.libs" "$RUN/sklearn-overlay/"
+fi
+
+# The detector checkout has a regular src package. Resolve the complete final
+# selector package explicitly and verify that it uses the same detector helpers.
+for helper in candidate_validation detector_contract detector_preprocessing inference_runtime; do
+    cmp "$MAIN/src/thesis_experiments/$helper.py" "$SOURCE/src/thesis_experiments/$helper.py"
+done
+mkdir "$RUN/src"
+touch "$RUN/src/__init__.py"
+ln -s "$MAIN/src/thesis_experiments" "$RUN/src/thesis_experiments"
+
+export PYTHONPATH="$RUN/sklearn-overlay:$RUN:$MAIN:$SOURCE:$SOURCE/resources/EDTC:$SOURCE/resources/EDTC/yolov5"
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2
+cpu=$(lscpu | awk -F ': *' '/^Model name:/ { print $2; exit }')
+cd "$SOURCE"
+exec srun python -u "$RUN/scripts/successor/benchmark_box_pipeline.py" \
+    --source "$SOURCE" --phase2 "$PROJECT/outputs/manifests/phase2_completion_v1.json" \
+    --cache "$PROJECT/outputs/caches/v1/clean/val" --derived "$PROJECT/data/derived/yolo_inherited_v1" \
+    --main "$MAIN" --cpu "$cpu" --output "$RUN/a100-pipeline.json"

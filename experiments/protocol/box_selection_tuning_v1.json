@@ -1,0 +1,31 @@
+{
+  "seeds": [11, 22, 33],
+  "batch_size": 512,
+  "epochs": [30, 60, 100],
+  "selection_metric": "mean sequence-level EDTC across the 30 degraded validation conditions",
+  "grids": {
+    "mlp": {
+      "widths": [[3], [8], [16], [64], [16, 8]],
+      "learning_rate": [0.003, 0.01, 0.03]
+    },
+    "vqc": {
+      "depth": [1, 2, 3, 4],
+      "learning_rate": [0.003, 0.01, 0.03]
+    },
+    "svm": {
+      "C": [0.1, 1.0, 10.0, 100.0],
+      "gamma": ["scale", 0.03125, 0.5]
+    },
+    "forest": {
+      "max_depth": [4, 8, 16, null],
+      "min_samples_leaf": [2, 5, 20]
+    }
+  },
+  "original": {
+    "mlp": {"widths": [16], "learning_rate": 0.01},
+    "vqc": {"depth": 2, "learning_rate": 0.01},
+    "svm": {"C": 1.0, "gamma": "scale"},
+    "forest": {"max_depth": 8, "min_samples_leaf": 5}
+  },
+  "original_epochs": 30
+}

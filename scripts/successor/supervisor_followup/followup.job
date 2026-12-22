@@ -1,0 +1,36 @@
+#!/bin/bash
+#SBATCH --account=gisr139746
+#SBATCH --partition=rome
+#SBATCH --job-name=supervisor_followup
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=12G
+
+set -euo pipefail
+umask 077
+bundle=$(realpath "${1:?Follow-up directory}")
+stage=${2:?Stage}
+project=/projects/prjs2348/mm-uav-threat-detection
+baseline="$project/outputs/box-selection-tuning-extended-v1"
+subsets="$project/outputs/box-selection-feature-subsets-v1"
+joint="$project/outputs/box-selection-joint-search-v1"
+python="$project/environments/thesis-fusion-cpu-v1/bin/python"
+module purge
+module load 2024 Miniconda3/24.7.1-0
+export PYTHONPATH="$joint:$subsets:$baseline" PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+cd "$bundle"
+
+case "$stage" in
+    fit|val|test)
+        exec srun "$python" -u followup.py "$bundle" "$stage" "${SLURM_ARRAY_TASK_ID:?}"
+        ;;
+    timing)
+        export TIMING_CPU
+        TIMING_CPU=$(awk -F ': *' '/^model name[[:space:]]*:/ { print $2; exit }' /proc/cpuinfo)
+        exec srun "$python" -u followup_timing.py "$bundle"
+        ;;
+    *)
+        exec srun "$python" -u followup.py "$bundle" "$stage"
+        ;;
+esac

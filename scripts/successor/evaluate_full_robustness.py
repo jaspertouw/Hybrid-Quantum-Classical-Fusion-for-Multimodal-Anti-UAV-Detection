@@ -68,7 +68,7 @@ def contract(a):
 
 def prepare(a):
     """Freeze reference-model thresholds on the clean validation parent."""
-    plan=verified_run(a.run)
+    verified_run(a.run)
     rows=list(iter_cache(a.cache_root/'clean/val'))
     metadata=json.loads((a.run/'caches/prepared/data.json').read_text())
     if {r['context_id'] for r in rows}!={metadata['input_context_ids'][1]}:

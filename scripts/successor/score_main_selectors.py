@@ -28,7 +28,8 @@ def load_predictors(frozen, models):
         path = frozen / (name + ".pt")
         if sha256_file(path) != original["files"][path.name]:
             raise ValueError(f"Checkpoint mismatch: {path}")
-        net = NeuralBoxSelector(name.split("_")[0])
+        config = original.get("configurations", {}).get(name)
+        net = NeuralBoxSelector(**config) if config is not None else NeuralBoxSelector(name.split("_")[0])
         net.load_state_dict(torch.load(path, weights_only=True, map_location="cpu"))
         predictors[name] = lambda x, model=net: model.predict_proba(x)[:, 1]
     verify_files(models, fitted)

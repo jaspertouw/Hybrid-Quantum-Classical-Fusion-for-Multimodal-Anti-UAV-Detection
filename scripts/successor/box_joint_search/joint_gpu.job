@@ -1,0 +1,39 @@
+#!/bin/bash
+#SBATCH --account=gisr139746
+#SBATCH --partition=gpu_a100
+#SBATCH --gpus=1
+#SBATCH --job-name=joint_pipeline
+#SBATCH --ntasks=1
+#SBATCH --cpus-per-task=2
+#SBATCH --mem=12G
+#SBATCH --time=00:20:00
+
+set -euo pipefail
+umask 077
+bundle=$(realpath "${1:?Joint run directory}")
+project=/projects/prjs2348/mm-uav-threat-detection
+baseline="$project/outputs/box-selection-tuning-extended-v1"
+subsets="$project/outputs/box-selection-feature-subsets-v1"
+source_root="$project/outputs/full-validation-extraction-v1/source"
+fusion_site="$project/environments/thesis-fusion-cpu-v1/lib/python3.9/site-packages"
+module purge
+module load 2024 Miniconda3/24.7.1-0 CUDA/12.6.0
+source "$(conda info --base)/etc/profile.d/conda.sh"
+conda activate "$HOME/.conda/envs/thesis-detector"
+
+overlay="$bundle/.sklearn-overlay"
+mkdir -p "$overlay"
+ln -sfn "$fusion_site/sklearn" "$fusion_site/scikit_learn-1.5.2.dist-info" "$overlay/"
+if [[ -d "$fusion_site/scikit_learn.libs" ]]; then
+    ln -sfn "$fusion_site/scikit_learn.libs" "$overlay/"
+fi
+for helper in candidate_validation detector_contract detector_preprocessing inference_runtime; do
+    cmp "$baseline/src/thesis_experiments/$helper.py" "$source_root/src/thesis_experiments/$helper.py"
+done
+
+export PYTHONPATH="$overlay:$subsets:$baseline:$source_root:$source_root/resources/EDTC:$source_root/resources/EDTC/yolov5"
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2 PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+export TIMING_CPU
+TIMING_CPU=$(awk -F ': *' '/^model name[[:space:]]*:/ { print $2; exit }' /proc/cpuinfo)
+cd "$source_root"
+exec srun python -u "$bundle/timing.py" "$bundle" a100

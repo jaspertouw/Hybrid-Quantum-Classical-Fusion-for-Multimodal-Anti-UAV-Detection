@@ -255,7 +255,7 @@ class Tracker:
             tracker = self.create_tracker(params)
 
         elif multiobj_mode == 'parallel':
-            tracker = MultiObjectWrapper(self.tracker_class, params, self.visdom, fast_load=True)
+            raise NotImplementedError('Parallel multi-object tracking is unavailable in this tracker')
         else:
             raise ValueError('Unknown multi object mode {}'.format(multiobj_mode))
 

@@ -1,0 +1,13 @@
+# Joint selector tuning and feature selection
+
+This is a follow-up on an already examined Anti-UAV benchmark. It reuses the clean training sample, scaler, detector pair, and all clean and single-sensor degradation caches. The four feature groups are paired across sensors. All 15 nonempty subsets use the same eight input positions, with absent groups held at 0.5 after scaling.
+
+Both model families use a four-configuration grid. The VQC crosses depths 2 and 3 with learning rates 0.01 and 0.03. The MLP crosses widths 8 and 16 with the same rates. Each configuration is scored at epochs 30 and 60 for seeds 11, 22 and 33. The search covers 360 fits, of which 24 are reused with both checkpoints from the prior full-feature run. Validation scores the 720 fit–checkpoint combinations separately for each condition. The release includes the selected incumbent full-feature checkpoint of each family and checks that the incumbent validation scores reproduce the archive.
+
+There are two validation objectives. Clean mean EDTC uses unmodified validation. Degraded mean EDTC weights the 30 degraded validation conditions equally. Each objective independently selects a VQC and the best classical candidate among the jointly tuned MLP and the archived full-feature SVM and forest candidates. Compute budgets differ for those two archived families. In an exact score tie among subsets within a family, the overall winner favours fewer feature groups. Remaining ties use the fixed grid order. The run freezes both regimes before test scoring.
+
+The held-out stage evaluates the frozen winners under both conditions, the winners at each feature budget, and matched MLP–VQC comparisons on subsets selected by either family at each budget. For a matched comparison each family can select the best architecture and checkpoint for that exact subset under the same validation objective. It also evaluates fixed spatial, RGB-priority and thermal-priority routing. Fixed sensor priorities always use the available box when only one is present. Paired sequence bootstrap intervals are in native metric units, conditional on the fitted seeds. The three fixed rules do not provide calibrated probabilities.
+
+Selector-only and A100 pipeline timings measure seed 11 for the selected VQC and classical comparators in both regimes. These jobs reuse the original clean validation sampling and time each distinct configuration once. They verify the timed choices against the cached scorer. The report jobs publish checksums and refuse mismatched input artifacts.
+
+Run `bash submit_joint.sh` after verification on Snellius. The test summary is `results/summary.json` and the timing outputs are `timings/cpu/report.json` and `timings/a100/report.json`.

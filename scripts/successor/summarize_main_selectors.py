@@ -19,7 +19,7 @@ FAMILIES = {"spatial_rule": ["spatial_rule"], "svm": ["svm_11"],
             **{name: [f"{name}_{s}" for s in (11, 22, 33)] for name in ("mlp", "vqc", "forest")}}
 
 
-def summarize(reports, indices=None):
+def summarize(reports, indices=None, *, families=FAMILIES, include_fits=False):
     """Use the same sequence draws for all methods, conditions and fitted seeds."""
     sequences = reports[0]["sequences"]
     if any(r["sequences"] != sequences for r in reports):
@@ -35,7 +35,8 @@ def summarize(reports, indices=None):
         result["support"][key] = int(sum(np.array(r["support"][key])[idx].sum() for r in reports))
     for metric, (numerator, denominator) in METRICS.items():
         by_method = {}
-        for family, members in FAMILIES.items():
+        fit_estimates = {}
+        for family, members in families.items():
             if family == "spatial_rule" and metric == "brier":
                 continue
             numerators = [np.mean([r["methods"][m][numerator] for m in members], axis=0)[idx] for r in reports]
@@ -43,6 +44,11 @@ def summarize(reports, indices=None):
                             for r in reports]
             a, b = weights @ np.array(numerators).T, weights @ np.array(denominators).T
             valid = b[0] > 0
+            if include_fits:
+                for member in members:
+                    totals = np.array([np.sum(np.asarray(r["methods"][member][numerator])[idx])
+                                       for r in reports])
+                    fit_estimates[member] = float((totals[valid] / b[0, valid]).mean()) if valid.any() else None
             values = np.divide(a[:, valid], b[:, valid], out=np.full_like(a[:, valid], np.nan),
                                where=b[:, valid] > 0)
             by_method[family] = values.mean(axis=1) if valid.any() else np.full(len(weights), np.nan)
@@ -57,6 +63,8 @@ def summarize(reports, indices=None):
                             "ci95": np.percentile(finite, [2.5, 97.5]).tolist() if len(finite) else None,
                             "undefined_replicates": 2000-len(finite)}
         result["metrics"][metric] = {"means": estimates, "vqc_minus": contrasts, "conditions": int(valid.sum())}
+        if include_fits:
+            result["metrics"][metric]["per_fit"] = fit_estimates
     return result
 
 
